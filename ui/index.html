@@ -12,6 +12,7 @@
   <h1>KI-Kollektiv</h1>
   <span id="summe" title="Kosten seit dem Start der App">0,0000 $</span>
   <button id="b-profil">Kompetenzgraph</button>
+  <button id="b-gem">Gemeinschaft</button>
   <button id="b-verbrauch">Verbrauch</button>
   <button id="b-neu">Neues Gespräch</button>
   <button id="b-einst">Einstellungen</button>
@@ -23,6 +24,7 @@
   <textarea id="frage" rows="2" placeholder="Frage an das Kollektiv" aria-label="Frage"></textarea>
   <fieldset>
     <legend>Wer arbeitet?</legend>
+    <label title="Zeigt nur, welche KI sich lohnt. Es antwortet noch niemand"><input type="radio" name="modus" value="empfehlung">Empfehlung</label>
     <label title="Nur die am besten passende KI antwortet"><input type="radio" name="modus" value="sparsam">Sparsam</label>
     <label title="Eine KI antwortet, die anderen ergänzen nur, was fehlt"><input type="radio" name="modus" value="team" checked>Team</label>
     <label title="Alle antworten unabhängig voneinander, gut zum Vergleichen"><input type="radio" name="modus" value="alle">Alle</label>
@@ -46,6 +48,15 @@
     <div id="profil"></div>
     <p class="meldung">Dicke der Linie: Zahl deiner Bewertungen. Kräftige Farbe: oft hilfreich, blass: selten. Gestrichelt: noch nicht bewertet.</p>
     <menu><button class="haupt" value="zu">Schließen</button></menu>
+  </form>
+</dialog>
+<dialog id="d-gem">
+  <form method="dialog">
+    <h2>Gemeinsame Erfahrung</h2>
+    <p>Bewertungen anderer helfen bei der Auswahl. Deine eigenen zählen immer mehr.</p>
+    <div id="gem"></div>
+    <p id="gem-meldung" role="status"></p>
+    <menu><button id="gem-dazu" type="button">Datei hinzufügen</button><button class="haupt" value="zu">Schließen</button></menu>
   </form>
 </dialog>
 <dialog id="d-verbrauch">

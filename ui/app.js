@@ -72,8 +72,8 @@ function neueRunde(frage) {
   }
   $("verlauf").append(box); box.scrollIntoView({ block: "start" });
 }
-function nachfrageKnopf(k) {
-  const b = el("button", "nachfragen", "Trotzdem fragen"); b.disabled = laeuft;
+function nachfrageKnopf(k, text = "Trotzdem fragen") {
+  const b = el("button", "nachfragen", text); b.disabled = laeuft;
   b.onclick = async () => { setzeLauf(true); const r = await pywebview.api.einzeln(k); if (r.fehler) { setzeLauf(false); runde.karten[k].fehler.textContent = r.fehler; } };
   return b;
 }
@@ -95,11 +95,12 @@ const REAKTION = {
   plan: e => {
     runde.plan.textContent = `${[e.kategorie, ...e.themen].join(", ")}. ${e.grund}`;
     for (const [k, b] of Object.entries(e.meldungen)) {
-      const c = runde.karten[k], dran = k === e.lead || e.weitere.includes(k);
-      c.meldung.textContent = `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %)`;
+      const c = runde.karten[k], rat = e.modus === "empfehlung", dran = !rat && (k === e.lead || e.weitere.includes(k));
+      c.meldung.textContent = `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %${rat ? `, etwa ${dollar(b.kosten)}` : ""})`;
       c.rolle.textContent = dran ? "Wartet" : b.beitragen ? "Hält sich zurück" : "Hat nichts beizutragen";
-      c.meldung.title = `Selbst geschätzt: ${b.eignung} %\nMit Erfahrung aus deinen Bewertungen: ${Math.round(b.qualitaet)} %\nAbzug für Aufwand, Bonus für Neugier: ergibt Nutzen ${Math.round(b.nutzen)}`;
-      if (!dran) c.fuss.replaceChildren(nachfrageKnopf(k));
+      c.meldung.title = `Selbst geschätzt: ${b.eignung} %\nMit Erfahrung aus Bewertungen: ${Math.round(b.qualitaet)} %\nAbzug für Aufwand, Bonus für Neugier: ergibt Nutzen ${Math.round(b.nutzen)}`;
+      if (rat && k === e.lead) { c.rolle.textContent = "Empfohlen"; c.karte.className = "beitrag lead"; }
+      if (!dran) c.fuss.replaceChildren(nachfrageKnopf(k, rat ? "Jetzt fragen" : undefined));
     }
   },
   start: e => {
@@ -245,6 +246,39 @@ $("b-profil").onclick = async () => {
   else { const [bild, start] = zeichneGraph(g), d = el("div"); d.id = "details"; $("profil").replaceChildren(bild, d); start(); }
   $("d-profil").showModal();
 };
+async function zeigeGemeinschaft() {
+  const g = await pywebview.api.gemeinschaft(), name = k => status.kis[k].name, teile = [];
+  teile.push(el("h3", "", "Was andere gelernt haben"), g.werte.length
+    ? tabelle(["KI und Bereich", "Hilfreich", "Bewertungen", "Personen"], g.werte.map(w => [`${name(w.ki)}, ${w.bereich}`, `${Math.round(w.quote)} %`, zahl(w.bewertungen), zahl(w.personen)]))
+    : el("p", "", "Noch leer. Sobald andere ihre Datei teilen, steht das Ergebnis hier."));
+  if (g.personen.length) {
+    const t = tabelle(["Person", "Bewertungen", "Stand", "Hinweis", ""], g.personen.map(p => [p.person.slice(0, 8), zahl(p.bewertungen), p.stand,
+      p.fuer_alle ? "für alle ausgeschlossen" : p.gesperrt ? "ausgeschlossen" : p.auffaellig ? "weicht stark ab" : "", ""]));
+    g.personen.forEach((p, i) => {
+      const z = t.rows[i + 1]; if (p.gesperrt) z.className = "weg";
+      if (p.fuer_alle) return;
+      const b = el("button", "", p.gesperrt ? "Wieder aufnehmen" : "Ausschließen"); b.type = "button";
+      b.setAttribute("aria-label", `${b.textContent}: ${p.person.slice(0, 8)}`);
+      b.onclick = async () => { await pywebview.api.ausschliessen(p.person, !p.gesperrt); zeigeGemeinschaft(); };
+      z.lastElementChild.append(b);
+    });
+    teile.push(el("h3", "", "Personen"), t, el("p", "meldung", "Ausschließen entfernt alle Bewertungen dieser Person aus deiner Auswahl. „Weicht stark ab“ ist ein Hinweis, kein Beweis."));
+  }
+  if (g.fehlerhaft) teile.push(el("p", "fehler", `${g.fehlerhaft} ungültige Dateien wurden übersprungen.`));
+  teile.push(el("h3", "", "Deine Datei"));
+  if (g.paket?.werte.length) {
+    const b = el("button", "", "Datei speichern"); b.type = "button"; b.onclick = () => gemAktion("teilen");
+    teile.push(el("p", "", `Genau das steht darin, dazu deine zufällige Kennung ${g.paket.person.slice(0, 8)}… und der Monat ${g.paket.stand}. Fragen, Antworten und Themen bleiben privat.`),
+      tabelle(["Modell und Bereich", "Hilfreich", "Kosten je Antwort"], g.paket.werte.map(w => [`${w.modell}, ${w.bereich}`, `${w.hilfreich} von ${w.bewertet}`, dollar(w.kosten)])), b);
+  } else teile.push(el("p", "", g.paket ? "Bewerte zuerst ein paar Antworten." : "In der Demo gibt es nichts zu teilen."));
+  $("gem").replaceChildren(...teile);
+}
+async function gemAktion(was) {
+  const r = await pywebview.api[was](); await zeigeGemeinschaft();
+  $("gem-meldung").className = r.fehler ? "fehler" : ""; $("gem-meldung").textContent = r.fehler || r.ok || "";
+}
+$("gem-dazu").onclick = () => gemAktion("hinzufuegen");
+$("b-gem").onclick = async () => { $("gem-meldung").textContent = ""; await zeigeGemeinschaft(); $("d-gem").showModal(); };
 function tabelle(kopf, zeilen) {
   const t = el("table"); t.insertRow().append(...kopf.map(x => el("th", "", x)));
   for (const [name, ...zellen] of zeilen) { const z = t.insertRow(); z.append(el("th", "", name)); for (const x of zellen) z.insertCell().textContent = x ?? "–"; }

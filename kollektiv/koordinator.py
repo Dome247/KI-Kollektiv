@@ -49,6 +49,17 @@ def pick(bids, modus):
                   if k != lead and b["beitragen"] and b["ergaenzung"] >= MINDEST_EIGNUNG]
 
 
+def recommend(bids):
+    """Beste Wahl für eine Empfehlung. Neugier zählt hier nicht, denn der Rat soll ehrlich sein."""
+    pool = {k: b for k, b in bids.items() if b["beitragen"]} or bids
+    return max(pool, key=lambda k: pool[k]["nutzen"] - pool[k]["neugier"])
+
+
+def cents(kosten):
+    c = kosten * 100
+    return "unter 0,01 US-Cent" if c < .01 else f"etwa {c:.{1 if c >= 1 else 2}f} US-Cent".replace(".", ",")
+
+
 def profile_text(profile, namen):
     lines = [f"- {namen[ki]}, {kat}: {w['quote']} % hilfreich bei {w['n']} Bewertungen, "
              f"selbst geschätzt {w['selbst']} %"
@@ -57,8 +68,9 @@ def profile_text(profile, namen):
 
 
 class Coordinator:
-    def __init__(self, providers, config, store, emit):
+    def __init__(self, providers, config, store, emit, gemeinschaft=None):
         self.providers, self.config, self.store, self.emit = providers, config, store, emit
+        self.gemeinschaft = gemeinschaft
         self.namen = {k: config[k]["name"] for k in providers}
         self.abo = {k for k, p in providers.items() if getattr(p, "abo", False)}
         self.rounds = []
@@ -180,12 +192,22 @@ class Coordinator:
             if e["bewertung"] is not None:
                 erfahrungen.setdefault(e["ki"], []).append(e)
         for ki, b in bids.items():
+            modell, eigene = self.config[ki]["antwort"]["modell"], erfahrungen.get(ki, [])
+            fremde = self.gemeinschaft and self.gemeinschaft.erfahrung(ki, runde["kategorie"], modell)
             b["qualitaet"], b["erfahrung"] = expected_quality(
-                b["eignung"], erfahrungen.get(ki, []), runde["kategorie"], runde["themen"],
-                self.config[ki]["antwort"]["modell"])
+                b["eignung"], eigene, runde["kategorie"], runde["themen"], modell, fremde=fremde)
+            b["basis"] = {"eigene": sum(e["kategorie"] == runde["kategorie"] for e in eigene),
+                          "fremde": fremde["bewertungen"] if fremde else 0,
+                          "personen": fremde["personen"] if fremde else 0}
             b["ergaenzung"] = b["qualitaet"] * supplement_rate(self.store.supplements(ki, runde["kategorie"]))
             b["kosten"] = self.estimate(ki, b, frage)
         add_scores(bids)
+        if modus == "empfehlung":
+            runde["lead"] = lead = recommend(bids)
+            self.emit({"typ": "plan", "modus": modus, "kategorie": runde["kategorie"], "themen": runde["themen"],
+                       "lead": lead, "weitere": [], "meldungen": bids, "grund": self._advice(bids, lead)})
+            self.emit({"typ": "fertig"})
+            return
         lead, weitere = pick(bids, modus)
         runde["lead"] = lead
         self.emit({"typ": "plan", "kategorie": runde["kategorie"], "themen": runde["themen"], "lead": lead, "weitere": weitere,
@@ -232,6 +254,29 @@ class Coordinator:
             raise ProviderError("Diese KI kann hier nicht gefragt werden.")
         self._contribute(ki, runde, "haupt", len(self.rounds) - 1)
         self.emit({"typ": "fertig"})
+
+    def _advice(self, bids, lead):
+        """Empfehlung in Worten, mit der besten Alternative und der Grundlage."""
+        n, b = self.namen, bids[lead]
+        text = [f"Empfehlung: {n[lead]}. {round(b['qualitaet'])} % Aussicht auf eine hilfreiche Antwort, {cents(b['kosten'])}."]
+        bester = max(bids, key=lambda k: bids[k]["qualitaet"])
+        guenstig = min(bids, key=lambda k: bids[k]["kosten"])
+        if round(bids[bester]["qualitaet"]) > round(b["qualitaet"]):
+            x = bids[bester]
+            faktor = x["kosten"] / b["kosten"] if b["kosten"] else 0
+            preis = f"kostet aber etwa {faktor:.0f}-mal so viel" if faktor >= 1.5 else cents(x["kosten"])
+            text.append(f"{n[bester]} hätte {round(x['qualitaet'])} %, {preis}.")
+        elif bids[guenstig]["kosten"] < b["kosten"]:
+            x = bids[guenstig]
+            text.append(f"Günstiger wäre {n[guenstig]}: {round(x['qualitaet'])} %, {cents(x['kosten'])}.")
+        g = b["basis"]
+        teile = [f"{g['eigene']} eigene Bewertung{'en' * (g['eigene'] != 1)}"] if g["eigene"] else []
+        if g["fremde"]:
+            teile.append(f"{g['fremde']} von {g['personen']} anderen Person{'en' * (g['personen'] != 1)}"
+                         if g["personen"] != 1 else f"{g['fremde']} von einer anderen Person")
+        text.append(f"Grundlage in diesem Bereich: {' und '.join(teile)}." if teile else
+                    f"Grundlage ist vor allem die Selbsteinschätzung, für {n[lead]} gibt es in diesem Bereich noch keine Bewertungen.")
+        return " ".join(text)
 
     def _reason(self, bids, lead):
         n, b = self.namen, bids[lead]

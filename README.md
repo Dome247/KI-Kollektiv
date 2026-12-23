@@ -20,10 +20,16 @@ Die API wird getrennt nach Verbrauch bezahlt. ChatGPT Plus und Claude Pro enthal
 2. **Auswahl:** Die Selbsteinschätzung wird mit deinen Bewertungen verrechnet. Dasselbe Thema zählt dreifach, derselbe
    Bereich einfach, alles andere kaum. Hohe Kosten ziehen bis zu 10 Punkte ab. Wenig
    erprobte KIs bekommen einen kleinen Neugier-Bonus.
-3. **Arbeit:** *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Alle*: unabhängige Antworten.
+3. **Arbeit:** *Empfehlung*: zeigt nur, welche KI sich lohnt, samt Preis und Grundlage. Dafür arbeiten nur die kleinen
+   Modelle. *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Alle*: unabhängige Antworten.
 4. **Lernen:** Jede Bewertung verändert den Kompetenzgraphen. Alte Bewertungen verblassen (Halbwertszeit 90 Tage), nach
    einem Modellwechsel zählt frühere Erfahrung nur noch zu 30 %. Wer oft nichts zu ergänzen hat, wird seltener gefragt.
    Die Modelle selbst werden dabei nicht verändert.
+
+## Gemeinsame Erfahrung
+Wer möchte, teilt seine Bewertungen als Datei mit reinen Zahlen. Sie dienen anderen als Startwissen, eigene Bewertungen
+zählen immer mehr. Eine einzelne Person hat nur begrenztes Gewicht und lässt sich mit allen Bewertungen ausschließen.
+Wie das geht, steht in [gemeinschaft](gemeinschaft/README.md). Hochgeladen wird nie etwas automatisch.
 
 ## Datenschutz
 Jede Frage geht an alle Anbieter, deren Schlüssel eingetragen ist, zusammen mit einer Liste bisheriger Themen und
@@ -32,6 +38,7 @@ Bewertungsquoten. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung
 ## Dateien
 - `modelle.json`: Modelle und Preise. Preise ändern sich, bitte gelegentlich prüfen.
 - `kollektiv/kompetenz.py`: Lernregeln. Die Stellschrauben stehen ganz oben.
+- `kollektiv/gemeinschaft.py`: Erfahrung anderer prüfen, zusammenfassen, Personen ausschließen
 - `kollektiv/koordinator.py`: Ablauf einer Runde
 - `kollektiv/anbieter.py`: Verbindung zu den Anbietern
 - `daten/erfahrung.db`: Fragen, Antworten, Bewertungen und Messwerte (Tabelle `messungen`: Tokens, Zeit und Kosten

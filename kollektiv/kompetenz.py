@@ -20,10 +20,11 @@ def _alter(zeit, jetzt):
     return .5 ** (max(0, jetzt - zeit) / 86400 / HALBWERTSZEIT_TAGE)
 
 
-def expected_quality(eignung, erfahrungen, kategorie, themen, modell, jetzt=None):
+def expected_quality(eignung, erfahrungen, kategorie, themen, modell, jetzt=None, fremde=None):
     """-> (erwartete Trefferquote in %, Gewicht der Erfahrung)
 
     erfahrungen: Zeilen einer KI mit bewertung, kategorie, themen, modell, zeit
+    fremde: gemeinsame Erfahrung anderer Personen mit quote und gewicht (siehe gemeinschaft.py)
     """
     jetzt = jetzt or time.time()
     summe, gewicht, gesucht = VERTRAUEN * eignung, 0.0, {t.lower() for t in themen}
@@ -37,6 +38,9 @@ def expected_quality(eignung, erfahrungen, kategorie, themen, modell, jetzt=None
             w *= GEWICHT_ALTES_MODELL
         summe += w * 100 * e["bewertung"]
         gewicht += w
+    if fremde:
+        summe += fremde["gewicht"] * fremde["quote"]
+        gewicht += fremde["gewicht"]
     return summe / (VERTRAUEN + gewicht), gewicht
 
 

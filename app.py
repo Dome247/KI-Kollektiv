@@ -9,6 +9,7 @@ import keyring
 import webview
 
 from kollektiv.anbieter import DemoProvider, explain, make_provider
+from kollektiv.gemeinschaft import Gemeinschaft
 from kollektiv.koordinator import Coordinator
 from kollektiv.speicher import Store
 
@@ -20,7 +21,7 @@ except ModuleNotFoundError:
 BASE = Path(__file__).resolve().parent
 DIENST = "KI-Kollektiv"
 EINSTELLUNGEN = BASE / "daten" / "einstellungen.json"
-MODI = {"sparsam", "team", "alle"}
+MODI = {"empfehlung", "sparsam", "team", "alle"}
 
 
 class Api:
@@ -58,7 +59,8 @@ class Api:
                          for k, c in self._config.items() if k in abos or k in keys}
             store = Store(BASE / "daten" / "erfahrung.db")
         self._active = list(providers)
-        self._co = Coordinator(providers, self._config, store, self._events.put)
+        self._gem = Gemeinschaft(BASE / "gemeinschaft", BASE / "daten", self._config)
+        self._co = Coordinator(providers, self._config, store, self._events.put, self._gem)
 
     def _run(self, fn, *args):
         if not self._busy.acquire(blocking=False):
@@ -76,7 +78,8 @@ class Api:
 
     def status(self):
         return {"demo": self._demo, "aktiv": self._active, "abo": self._abos(), "schluessel": list(self._keys()),
-                "werkzeug": {k: w["name"] for k, w in WERKZEUG.items()},                 "kis": {k: {"name": c["name"], "modell": c["antwort"]["modell"]} for k, c in self._config.items()}}
+                "werkzeug": {k: w["name"] for k, w in WERKZEUG.items()},
+                "kis": {k: {"name": c["name"], "modell": c["antwort"]["modell"]} for k, c in self._config.items()}}
 
     def verbrauch(self):
         return {**self._co.store.usage(self._config), "preise": {k: c["antwort"] for k, c in self._config.items()}}
@@ -105,6 +108,43 @@ class Api:
 
     def graph(self):
         return self._co.store.graph()
+
+    # ---------- Gemeinschaft ----------
+    def gemeinschaft(self):
+        """Fremde Erfahrung und die Vorschau der eigenen Datei. Die Demo hat nichts Echtes zu teilen."""
+        paket = None if self._demo else self._gem.paket(self._co.store.contributions())
+        return {**self._gem.uebersicht(), "paket": paket}
+
+    def teilen(self):
+        """Speichert die eigene Datei auf diesem Rechner. Hochgeladen wird nichts."""
+        paket = None if self._demo else self._gem.paket(self._co.store.contributions())
+        if not paket or not paket["werte"]:
+            return {"fehler": "Es gibt noch keine eigenen Bewertungen."}
+        ziel = webview.windows[0].create_file_dialog(webview.FileDialog.SAVE, save_filename=f"{paket['person']}.json")
+        if not ziel:
+            return {}
+        try:
+            Path(ziel if isinstance(ziel, str) else ziel[0]).write_text(
+                json.dumps(paket, ensure_ascii=False, indent=1), "utf-8")
+            return {"ok": "Gespeichert. Hochgeladen wurde nichts."}
+        except OSError:
+            return {"fehler": "Die Datei konnte nicht gespeichert werden."}
+
+    def hinzufuegen(self):
+        wahl = webview.windows[0].create_file_dialog(webview.FileDialog.OPEN, file_types=("Erfahrungsdatei (*.json)",))
+        if not wahl:
+            return {}
+        try:
+            self._gem.hinzufuegen(wahl[0])
+            return {"ok": "Hinzugefügt."}
+        except ValueError as e:
+            return {"fehler": str(e)}
+        except OSError:
+            return {"fehler": "Die Datei konnte nicht gelesen werden."}
+
+    def ausschliessen(self, person, an):
+        self._gem.sperren(person, bool(an))
+        return {}
 
     def abo_status(self):
         return {ki: tool_state(ki) for ki in WERKZEUG}

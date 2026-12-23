@@ -74,6 +74,12 @@ menu { display: flex; justify-content: end; gap: 8px; padding: 0; margin: 18px 0
 #graph g[aria-pressed=true] rect { stroke: var(--wasser); stroke-width: 2; }
 #graph path { fill: none; transition: opacity .15s; }
 #graph .blass { opacity: .12; }
+#d-gem { width: min(760px, 94vw); }
+#gem { overflow-x: auto; }
+#gem h3 { font-size: 15px; margin: 20px 0 4px; }
+#gem td button { padding: 2px 9px; font-size: 13px; }
+#gem .weg { color: var(--leise); }
+#gem-meldung:empty { display: none; }
 #d-verbrauch { width: min(760px, 94vw); }
 #verbrauch h3, #details h3 { font-size: 15px; margin: 20px 0 4px; }
 table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--linie); }
