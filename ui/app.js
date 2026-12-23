@@ -56,11 +56,53 @@ async function lade() {
 function setzeLauf(an) { laeuft = an; $("senden").hidden = an; $("stopp").hidden = !an; $("stopp").disabled = false;
   document.querySelectorAll(".nachfragen").forEach(b => b.disabled = an); }
 
+// Anhänge: Python liest sie nur ein. Verschickt werden sie erst mit der Frage.
+let anhaenge = [];
+const b64 = blob => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = nein; r.readAsDataURL(blob); });
+async function alsBild(datei) {
+  // Neu zeichnen verkleinert große Fotos und entfernt versteckte Angaben wie den Aufnahmeort.
+  const b = await createImageBitmap(datei), f = Math.min(1, 2000 / Math.max(b.width, b.height)), c = el("canvas");
+  c.width = Math.max(1, Math.round(b.width * f)); c.height = Math.max(1, Math.round(b.height * f));
+  c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+  const png = await new Promise(r => c.toBlob(r, "image/png"));
+  if (png.size < 1.5e6) return png;
+  const x = c.getContext("2d"); x.globalCompositeOperation = "destination-over"; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, "image/jpeg", .88));
+}
+function zeigeAnhaenge(fehler) {
+  $("anhaenge").replaceChildren(...anhaenge.map(a => {
+    const s = marke(a), x = el("button", "", "×"); x.type = "button"; x.setAttribute("aria-label", `${a.name} entfernen`);
+    x.onclick = async () => { await pywebview.api.entfernen(a.id); anhaenge = anhaenge.filter(y => y !== a); zeigeAnhaenge(); };
+    s.append(x); return s;
+  }), ...(fehler ? [el("p", "fehler", fehler)] : []));
+}
+function marke(a) { const s = el("span", "anhang", a.name); s.append(el("small", "", a.info)); return s; }
+async function haengeAn(dateien) {
+  let fehler = "";
+  for (const d of dateien) {
+    try {
+      if (d.size > 40e6 || (!d.type.startsWith("image/") && d.size > 15e6)) { fehler = `${d.name}: Die Datei ist zu groß.`; continue; }
+      const r = await pywebview.api.anhaengen(d.name, await b64(d.type.startsWith("image/") && d.type !== "image/svg+xml" ? await alsBild(d) : d));
+      if (r.fehler) fehler = `${d.name}: ${r.fehler}`; else anhaenge.push(r);
+    } catch { fehler = `${d.name}: Die Datei konnte nicht gelesen werden.`; }
+  }
+  zeigeAnhaenge(fehler); $("frage").focus();
+}
+$("b-datei").onclick = () => $("datei").click();
+$("datei").onchange = async () => { const d = [...$("datei").files]; $("datei").value = ""; await haengeAn(d); };
+$("frage").onpaste = e => { const d = [...e.clipboardData.files]; if (d.length) { e.preventDefault(); haengeAn(d); } };
+let ziehen = 0;
+const mitDatei = e => e.dataTransfer?.types.includes("Files");
+addEventListener("dragenter", e => { if (mitDatei(e)) { ziehen++; document.body.classList.add("ziehen"); } });
+addEventListener("dragleave", e => { if (mitDatei(e) && --ziehen <= 0) { ziehen = 0; document.body.classList.remove("ziehen"); } });
+addEventListener("dragover", e => { if (mitDatei(e)) e.preventDefault(); });
+addEventListener("drop", e => { if (!mitDatei(e)) return; e.preventDefault(); ziehen = 0; document.body.classList.remove("ziehen"); haengeAn([...e.dataTransfer.files]); });
+
 function neueRunde(frage) {
   $("leer")?.remove();
   document.querySelectorAll(".nachfragen").forEach(b => b.remove());  // geht nur in der letzten Runde
   const box = el("section", "runde"), plan = el("p", "plan", "Wer kann etwas beitragen?"), gitter = el("div", "spalten");
-  box.append(el("h3", "", frage), plan, gitter);
+  box.append(el("h3", "", frage), ...anhaenge.map(marke), plan, gitter);
   runde = { plan, karten: {} };
   for (const k of KIS) {
     const karte = el("article", "beitrag still"), an = status.aktiv.includes(k);
@@ -149,12 +191,12 @@ $("eingabe").onsubmit = async ev => {
   if (!frage || laeuft) return;
   setzeLauf(true); neueRunde(frage);
   const r = await pywebview.api.fragen(frage, document.querySelector("[name=modus]:checked").value);
-  if (r.fehler) { runde.plan.textContent = r.fehler; setzeLauf(false); } else $("frage").value = "";
+  if (r.fehler) { runde.plan.textContent = r.fehler; setzeLauf(false); } else { $("frage").value = ""; anhaenge = []; zeigeAnhaenge(); }
 };
 $("frage").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("eingabe").requestSubmit(); } };
 $("stopp").onclick = () => { $("stopp").disabled = true; pywebview.api.stoppen(); };
 function leeren() { $("verlauf").replaceChildren(Object.assign(el("p", "", "Neues Gespräch. Was möchtest du wissen?"), { id: "leer" })); }
-$("b-neu").onclick = async () => { if (!laeuft && !(await pywebview.api.neu()).fehler) leeren(); };
+$("b-neu").onclick = async () => { if (!laeuft && !(await pywebview.api.neu()).fehler) { leeren(); anhaenge = []; zeigeAnhaenge(); } };
 const ABOTEXT = { fehlt: "ist noch nicht installiert", abgemeldet: "ist nicht angemeldet", bereit: "ist angemeldet" };
 // Nur sichtbar, wenn die optionale Erweiterung kollektiv/abo.py vorhanden ist.
 function aboZeile(k) {

@@ -23,7 +23,8 @@ Die API wird getrennt nach Verbrauch bezahlt. ChatGPT Plus und Claude Pro enthal
 3. **Arbeit:** *Empfehlung*: zeigt nur, welche KI sich lohnt, samt Preis und Grundlage. Dafür arbeiten nur die kleinen
    Modelle. *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Alle*: unabhängige Antworten.
    Beiträge, die du als hilfreich bewertest, sind in den nächsten Fragen des Gesprächs als Grundlage gekennzeichnet.
-   Bilder und Internetsuche sind vorbereitet, für Zugänge über API-Schlüssel aber noch nicht angebunden.
+   Fotos, PDFs, Word- und Textdateien lassen sich anhängen. Aus Dokumenten wird auf deinem Rechner reiner Text gelesen.
+   Bilder erzeugen und Internetsuche sind vorbereitet, für Zugänge über API-Schlüssel aber noch nicht angebunden.
 4. **Lernen:** Jede Bewertung verändert den Kompetenzgraphen. Alte Bewertungen verblassen (Halbwertszeit 90 Tage), nach
    einem Modellwechsel zählt frühere Erfahrung nur noch zu 30 %. Wer oft nichts zu ergänzen hat, wird seltener gefragt.
    Die Modelle selbst werden dabei nicht verändert.
@@ -36,6 +37,10 @@ Wie das geht, steht in [gemeinschaft](gemeinschaft/README.md). Hochgeladen wird 
 ## Datenschutz
 Jede Frage geht an alle Anbieter, deren Schlüssel eingetragen ist, zusammen mit einer Liste bisheriger Themen und
 Bewertungsquoten. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung, alles Übrige lokal im Ordner `daten`.
+
+Der Anfang angehängter Dokumente geht schon bei der Meldung an alle verbundenen KIs, der ganze Inhalt an die KIs, die
+antworten. Das gilt auch für spätere Fragen im selben Gespräch. Fotos werden vorher verkleinert und verlieren dabei
+Angaben wie den Aufnahmeort.
 
 ## Dateien
 - `modelle.json`: Modelle und Preise. Preise ändern sich, bitte gelegentlich prüfen.

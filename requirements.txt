@@ -2,4 +2,5 @@ anthropic==2.25.0
 openai==3.76.1
 pywebview==6.2.1
 keyring==25.7.0
+pypdf==7.4.2
 pytest==9.2.0

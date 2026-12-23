@@ -21,6 +21,9 @@
 <div id="koepfe" class="spalten"></div>
 <main id="verlauf"><p id="leer">Stell eine Frage. Alle drei melden sich kurz, und nur wer etwas beizutragen hat, arbeitet.</p></main>
 <form id="eingabe">
+  <div id="anhaenge" role="status"></div>
+  <input id="datei" type="file" multiple hidden accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.css,.js,.py,.log,.xml">
+  <button id="b-datei" type="button" title="Foto, PDF, Word oder Textdatei anhängen. Du kannst Dateien auch ins Fenster ziehen oder Bilder mit Strg+V einfügen.">Anhängen</button>
   <textarea id="frage" rows="2" placeholder="Frage an das Kollektiv" aria-label="Frage"></textarea>
   <fieldset>
     <legend>Wer arbeitet?</legend>

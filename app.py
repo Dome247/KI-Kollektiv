@@ -1,16 +1,20 @@
 """KI-Kollektiv: Desktop-App. Start: KI-Kollektiv starten.bat"""
 import base64
+import binascii
 import json
 import queue
 import re
 import shutil
 import sys
+import tempfile
 import threading
+import uuid
 from pathlib import Path
 
 import keyring
 import webview
 
+from kollektiv.anhang import MAX_BYTES, einlesen
 from kollektiv.anbieter import DemoProvider, explain, make_provider
 from kollektiv.gemeinschaft import Gemeinschaft
 from kollektiv.koordinator import Coordinator
@@ -24,6 +28,7 @@ except ModuleNotFoundError:
 BASE = Path(__file__).resolve().parent
 DIENST = "KI-Kollektiv"
 EINSTELLUNGEN = BASE / "daten" / "einstellungen.json"
+MAX_ANHAENGE = 5
 MODI = {"empfehlung", "sparsam", "team", "alle"}
 
 
@@ -36,6 +41,7 @@ class Api:
         self._force_demo = demo
         self._events = queue.Queue()
         self._busy = threading.Lock()
+        self._anhaenge, self._tmp = {}, None
         self._build()
 
     def _keys(self):
@@ -88,11 +94,38 @@ class Api:
     def verbrauch(self):
         return {**self._co.store.usage(self._config), "preise": {k: c["antwort"] for k, c in self._config.items()}}
 
+    # ---------- Anhänge ----------
+    def anhaengen(self, name, inhalt):
+        """Liest eine Datei ein, ohne sie zu verschicken. inhalt ist base64."""
+        if len(self._anhaenge) >= MAX_ANHAENGE:
+            return {"fehler": f"Es gehen höchstens {MAX_ANHAENGE} Anhänge auf einmal."}
+        if not isinstance(inhalt, str) or len(inhalt) > MAX_BYTES * 1.4:
+            return {"fehler": "Die Datei ist zu groß, höchstens 15 MB sind möglich."}
+        if not self._tmp:  # verschwindet beim Beenden und bei einem neuen Gespräch
+            self._tmp = tempfile.TemporaryDirectory(prefix="ki-kollektiv-", ignore_cleanup_errors=True)
+        try:
+            a = einlesen(name, base64.b64decode(inhalt, validate=True), self._tmp.name)
+        except binascii.Error:
+            return {"fehler": "Die Datei konnte nicht gelesen werden."}
+        except ValueError as e:
+            return {"fehler": str(e)}
+        nr = uuid.uuid4().hex
+        self._anhaenge[nr] = a
+        return {"id": nr, "name": a.name, "info": a.beschreibung}
+
+    def entfernen(self, nr):
+        self._anhaenge.pop(nr, None)
+        return {}
+
     def fragen(self, frage, modus):
         frage = str(frage).strip()
         if not frage or modus not in MODI:
             return {"fehler": "Bitte gib eine Frage ein."}
-        return self._run(self._co.ask, frage, modus)
+        anhaenge = list(self._anhaenge.values())
+        r = self._run(self._co.ask, frage, modus, anhaenge)
+        if "fehler" not in r:
+            self._anhaenge.clear()
+        return r
 
     def einzeln(self, ki):
         return self._run(self._co.ask_one, ki)
@@ -205,6 +238,10 @@ class Api:
         if self._busy.locked():
             return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
         self._co.rounds.clear()
+        self._anhaenge.clear()
+        if self._tmp:
+            self._tmp.cleanup()
+            self._tmp = None
         self._co.last_used.clear()
         return {}
 

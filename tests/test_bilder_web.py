@@ -7,15 +7,16 @@ from kollektiv.anbieter import DemoProvider, clean_bid, demo_png
 class Kann(Fake):
     def __init__(self, b, *kann, **k):
         super().__init__(b, **k)
-        self.kann, self.web, self.vorlagen, self.systeme = set(kann), [], [], []
+        self.kann, self.web, self.vorlagen, self.systeme, self.gesehen = set(kann), [], [], [], []
 
-    def answer(self, s, h, p, out, web=False):
+    def answer(self, s, h, p, out, web=False, sehen=()):
         self.web.append(web)
+        self.gesehen.append(list(sehen))
         self.systeme.append(s)
         yield from super().answer(s, h, p, out)
 
-    def draw(self, s, h, p, out, bilder, vorlage=None):
-        self.vorlagen.append(vorlage)
+    def draw(self, s, h, p, out, bilder, vorlagen=()):
+        self.vorlagen.append(list(vorlagen))
         yield from super().answer(s, h, p, out)
         bilder.append(demo_png())
 
@@ -32,7 +33,7 @@ def test_only_capable_ai_draws_and_follow_up_gets_the_image():
     assert plan(ev)["lead"] == "chatgpt" and not c.calls and len(e["bilder"]) == 1 and e["geschaetzt"]
     assert (co.ablage / e["bilder"][0]).read_bytes() == demo_png() and e["kosten"] > CFG["chatgpt"]["bild"]["kosten"]
     co.ask("Mach es blauer", "sparsam")
-    assert g.vorlagen == [None, co.ablage / e["bilder"][0]]
+    assert g.vorlagen == [[], [co.ablage / e["bilder"][0]]]
     assert "Bild erzeugt" in g.calls[1][0][1]["content"]
 
 

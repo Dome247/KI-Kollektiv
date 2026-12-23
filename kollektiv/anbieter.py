@@ -5,17 +5,22 @@ answer(system, history, prompt) -> Generator von Textstücken, danach self-conta
 
 Wer mehr kann, nennt es im Feld kann:
 "web"    -> answer(..., web=True) darf im Internet suchen
-"bilder" -> draw(..., bilder, vorlage) hängt fertige Bilder als Bytes an die Liste bilder an
+"sehen"  -> answer(..., sehen=[Pfade]) bekommt Bilder zu sehen
+"bilder" -> draw(..., bilder, vorlagen) hängt fertige Bilder als Bytes an die Liste bilder an
 """
+import base64
 import json
 import struct
 import time
 import zlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 import anthropic
 import openai
+
+from .anhang import mime
 
 KATEGORIEN = ["Programmieren", "Texte", "Wissen", "Analyse & Logik", "Kreatives", "Planung", "Alltag", "Bilder"]
 
@@ -29,8 +34,9 @@ BID_SCHEMA = {
         "eignung": {"type": "integer"},
         "antwort_tokens": {"type": "integer"},
         "websuche": {"type": "boolean"},
+        "bild_erzeugen": {"type": "boolean"},
     },
-    "required": ["beitragen", "beitrag", "kategorie", "themen", "eignung", "antwort_tokens", "websuche"],
+    "required": ["beitragen", "beitrag", "kategorie", "themen", "eignung", "antwort_tokens", "websuche", "bild_erzeugen"],
     "additionalProperties": False,
 }
 
@@ -76,7 +82,8 @@ def clean_bid(raw):
     return {"beitragen": raw["beitragen"], "beitrag": str(raw.get("beitrag") or "")[:400],
             "kategorie": kat if kat in KATEGORIEN else "Alltag",
             "themen": themen, "eignung": eignung, "antwort_tokens": tokens,
-            "websuche": raw.get("websuche") is True}
+            "websuche": raw.get("websuche") is True,
+            "bild_erzeugen": raw.get("bild_erzeugen") is True}
 
 
 def _parse_json(text):
@@ -108,7 +115,17 @@ def explain(e):
     return f"Unerwarteter Fehler ({type(e).__name__})."
 
 
+def b64(pfad):
+    return base64.b64encode(Path(pfad).read_bytes()).decode()
+
+
+def claude_images(pfade):
+    return [{"type": "image", "source": {"type": "base64", "media_type": mime(p), "data": b64(p)}} for p in pfade]
+
+
 class ClaudeProvider:
+    kann = {"sehen"}
+
     def __init__(self, cfg, key):
         self.cfg = cfg
         self.client = anthropic.Anthropic(api_key=key)
@@ -129,12 +146,12 @@ class ClaudeProvider:
         text = next((b.text for b in reversed(r.content) if b.type == "text"), "")
         return clean_bid(_parse_json(text)), self._usage(r.usage)
 
-    def answer(self, system, history, prompt, usage_out):
+    def answer(self, system, history, prompt, usage_out, sehen=()):
         msgs = [dict(m) for m in history]
         if msgs:  # Der Verlauf bleibt gleich und wird deshalb zum Cache-Preis wiederverwendet.
             msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"],
                                     "cache_control": {"type": "ephemeral"}}]
-        msgs.append({"role": "user", "content": prompt})
+        msgs.append({"role": "user", "content": [*claude_images(sehen), {"type": "text", "text": prompt}] if sehen else prompt})
         with self.client.beta.messages.stream(
             model=self.cfg["antwort"]["modell"], max_tokens=64000, system=system, messages=msgs,
             output_config={"effort": "medium"},
@@ -154,6 +171,7 @@ class OpenAIStyleProvider:
 
     def __init__(self, cfg, key, deepseek=False):
         self.cfg, self.deepseek = cfg, deepseek
+        self.kann = set() if deepseek else {"sehen"}
         self.client = openai.OpenAI(api_key=key, base_url="https://api.deepseek.com" if deepseek
                                     else "https://api.openai.com/v1")
 
@@ -176,11 +194,13 @@ class OpenAIStyleProvider:
             messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}], **extra)
         return clean_bid(_parse_json(r.choices[0].message.content)), self._usage(r.usage)
 
-    def answer(self, system, history, prompt, usage_out):
+    def answer(self, system, history, prompt, usage_out, sehen=()):
         reason = None
+        inhalt = [*({"type": "image_url", "image_url": {"url": f"data:{mime(p)};base64,{b64(p)}"}} for p in sehen),
+                  {"type": "text", "text": prompt}] if sehen else prompt
         with self.client.chat.completions.create(
             model=self.cfg["antwort"]["modell"], stream=True, stream_options={"include_usage": True},
-            messages=[{"role": "system", "content": system}, *history, {"role": "user", "content": prompt}],
+            messages=[{"role": "system", "content": system}, *history, {"role": "user", "content": inhalt}],
         ) as stream:
             for chunk in stream:
                 if chunk.usage:
@@ -212,11 +232,11 @@ class DemoProvider:
 
     def __init__(self, ki, cfg, delay=0.03):
         self.ki, self.cfg, self.delay = ki, cfg, delay
-        self.kann = {"bilder"} if ki == "chatgpt" else set()
+        self.kann = {"claude": {"sehen"}, "chatgpt": {"sehen", "bilder"}}.get(ki, set())
 
     def bid(self, system, prompt):
         time.sleep(self.delay * 10)
-        q = prompt.rsplit("FRAGE:", 1)[-1].lower()
+        q = prompt.rsplit("FRAGE:", 1)[-1].split("\n\nANHÄNGE")[0].lower()
         kat = next((k for k, words in {
             "Bilder": ["bild", "zeichne", "male "],
             "Programmieren": ["code", "python", "app", "programm"], "Texte": ["text", "brief", "mail"],
@@ -227,7 +247,7 @@ class DemoProvider:
                  else "Hier haben andere mehr beizutragen.", "kategorie": kat, "eignung": e,
                  "themen": [w for w in ("Python", "Autos", "Ideen") if w.lower()[:4] in q], "antwort_tokens": 300}, Usage(eingabe=500, ausgabe=80))
 
-    def answer(self, system, history, prompt, usage_out):
+    def answer(self, system, history, prompt, usage_out, sehen=()):
         text = (f"**Demo-Antwort von {self.cfg['name']}.** Dieser Text ist fest eingebaut.\n\n"
                 "- Es wurde keine echte KI gefragt\n- Trage in den Einstellungen API-Schlüssel ein, "
                 "um echte Antworten zu bekommen")
@@ -236,7 +256,7 @@ class DemoProvider:
             yield w + " "
         usage_out.append(Usage(eingabe=600, ausgabe=300))
 
-    def draw(self, system, history, prompt, usage_out, bilder, vorlage=None):
+    def draw(self, system, history, prompt, usage_out, bilder, vorlagen=()):
         time.sleep(self.delay * 10)
         yield "Demo-Bild, ohne echte KI erzeugt."
         bilder.append(demo_png())

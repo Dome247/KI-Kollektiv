@@ -42,6 +42,11 @@ button.haupt { background: var(--wasser); color: var(--auf-wasser); border-color
 .fuss button[aria-pressed=true] { background: var(--wasser); color: var(--auf-wasser); border-color: var(--wasser); }
 .kosten { margin-right: auto; font-variant-numeric: tabular-nums; }
 .inhalt { overflow-wrap: anywhere; user-select: text; }
+#anhaenge { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; } #anhaenge:empty { display: none; }
+.anhang { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 3px 4px 3px 10px; font-size: 13px; background: var(--grund); border: 1px solid var(--linie); border-radius: 6px; overflow-wrap: anywhere; }
+.anhang small { color: var(--leise); } .anhang button { padding: 0 7px; font-size: 13px; }
+.runde > .anhang { padding-right: 10px; margin: 4px 6px 0 0; }
+body.ziehen #eingabe { outline: 2px dashed var(--wasser); outline-offset: -6px; }
 .bild { margin: 0; } .bild img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 6px; }
 .bild button { padding: 2px 9px; font-size: 13px; }
 .inhalt:empty { display: none; }
@@ -51,10 +56,10 @@ pre { overflow-x: auto; padding: 10px; background: var(--grund); border-radius: 
 code { font: 13px/1.5 Consolas, monospace; background: var(--grund); border-radius: 3px; padding: 1px 3px; }
 pre code { padding: 0; }
 .fehler { color: var(--rot); margin: 0; } .fehler:empty { display: none; }
-#eingabe { display: flex; align-items: end; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--linie); background: var(--flaeche); }
+#eingabe { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--linie); background: var(--flaeche); }
 textarea, input[type=password] { font: inherit; color: inherit; background: var(--grund); border: 1px solid var(--linie);
   border-radius: 6px; padding: 8px 10px; }
-textarea { flex: 1; min-width: 0; resize: none; max-height: 200px; field-sizing: content; min-height: 62px; }
+textarea { flex: 1; min-width: 200px; resize: none; max-height: 200px; field-sizing: content; min-height: 62px; }
 fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 12px; flex-wrap: wrap; }
 legend { font-size: 13px; color: var(--leise); padding: 0; margin-bottom: 4px; }
 label { white-space: nowrap; } input[type=radio] { accent-color: var(--wasser); margin: 0 5px 0 0; }
