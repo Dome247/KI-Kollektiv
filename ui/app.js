@@ -77,6 +77,13 @@ function nachfrageKnopf(k, text = "Trotzdem fragen") {
   b.onclick = async () => { setzeLauf(true); const r = await pywebview.api.einzeln(k); if (r.fehler) { setzeLauf(false); runde.karten[k].fehler.textContent = r.fehler; } };
   return b;
 }
+function bildfeld(name) {
+  const f = el("figure", "bild"), i = el("img"), b = el("button", "", "Bild speichern"); b.type = "button";
+  i.alt = "Von der KI erzeugtes Bild";
+  pywebview.api.bild(name).then(d => i.src = d, () => f.replaceChildren(el("p", "fehler", "Das Bild wurde nicht gefunden.")));
+  b.onclick = async () => { const r = await pywebview.api.bild_speichern(name); if (r.ok || r.fehler) b.textContent = r.ok || r.fehler; };
+  f.append(i, b); return f;
+}
 function bewertung(id) {
   const box = document.createDocumentFragment(), paar = [["Hilfreich", 1], ["Nicht hilfreich", 0]].map(([t, w]) => {
     const b = el("button", "", t); b.setAttribute("aria-pressed", "false");
@@ -107,13 +114,13 @@ const REAKTION = {
     const c = runde.karten[e.ki]; c.text = ""; c.inhalt.replaceChildren(); c.fuss.replaceChildren(); c.fehler.textContent = "";
     c.titel = e.rolle === "haupt" ? "Antwort" : "Ergänzung";
     c.karte.className = "beitrag" + (e.rolle === "haupt" ? " lead" : "");
-    c.rolle.textContent = c.titel + " kommt";
+    c.rolle.textContent = e.bild ? "Bild entsteht" : e.web ? c.titel + " kommt, mit Internetsuche" : c.titel + " kommt";
   },
   ende: e => {
     const c = runde.karten[e.ki]; if (!e.abo) buche(e.kosten);
     if (e.fehler) { c.rolle.textContent = "Ausgefallen"; c.fehler.textContent = e.fehler; c.karte.className = "beitrag still"; return; }
     if (e.nichts) { c.rolle.textContent = "Hat nichts zu ergänzen"; c.inhalt.replaceChildren(); c.karte.className = "beitrag still"; }
-    else { c.rolle.textContent = c.titel + (e.abgebrochen ? " (abgebrochen)" : ""); markdown(c.inhalt, c.text); }
+    else { c.rolle.textContent = c.titel + (e.abgebrochen ? " (abgebrochen)" : ""); markdown(c.inhalt, c.text); for (const n of e.bilder || []) c.inhalt.append(bildfeld(n)); }
     c.fuss.replaceChildren(messwerte(e));
     if (e.id) c.fuss.append(bewertung(e.id));
   },

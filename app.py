@@ -1,6 +1,9 @@
 """KI-Kollektiv: Desktop-App. Start: KI-Kollektiv starten.bat"""
+import base64
 import json
 import queue
+import re
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -60,7 +63,8 @@ class Api:
             store = Store(BASE / "daten" / "erfahrung.db")
         self._active = list(providers)
         self._gem = Gemeinschaft(BASE / "gemeinschaft", BASE / "daten", self._config)
-        self._co = Coordinator(providers, self._config, store, self._events.put, self._gem)
+        self._co = Coordinator(providers, self._config, store, self._events.put, self._gem,
+                               None if self._demo else BASE / "daten" / "bilder")
 
     def _run(self, fn, *args):
         if not self._busy.acquire(blocking=False):
@@ -103,8 +107,29 @@ class Api:
         return out
 
     def bewerten(self, beitrag_id, wert):
-        self._co.store.rate(beitrag_id, wert)
+        self._co.rate(beitrag_id, wert)
         return {}
+
+    # ---------- Bilder ----------
+    def _bildpfad(self, name):
+        if not isinstance(name, str) or not re.fullmatch(r"[0-9a-f]{32}\.(png|jpg)", name):
+            raise ValueError("Unbekanntes Bild.")
+        return self._co.ablage / name
+
+    def bild(self, name):
+        p = self._bildpfad(name)
+        return f"data:image/{'png' if p.suffix == '.png' else 'jpeg'};base64,{base64.b64encode(p.read_bytes()).decode()}"
+
+    def bild_speichern(self, name):
+        p = self._bildpfad(name)
+        ziel = webview.windows[0].create_file_dialog(webview.FileDialog.SAVE, save_filename=f"KI-Kollektiv{p.suffix}")
+        if not ziel:
+            return {}
+        try:
+            shutil.copyfile(p, ziel if isinstance(ziel, str) else ziel[0])
+            return {"ok": "Gespeichert"}
+        except OSError:
+            return {"fehler": "Das Bild konnte nicht gespeichert werden."}
 
     def graph(self):
         return self._co.store.graph()

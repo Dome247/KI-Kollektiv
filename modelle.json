@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Preise in US-Dollar pro 1 Million Tokens, Stand 23.12.2026. 'meldung' ist das kleine Modell fuer die Selbsteinschaetzung, 'antwort' das grosse fuer den eigentlichen Beitrag.",
+  "_hinweis": "Preise in US-Dollar pro 1 Million Tokens, Stand 23.12.2026. 'meldung' ist das kleine Modell fuer die Selbsteinschaetzung, 'antwort' das grosse fuer den eigentlichen Beitrag. 'bild' ist der ungefaehre Listenwert eines Bildes in ueblicher Qualitaet.",
   "claude": {
     "name": "Claude",
     "meldung": {"modell": "claude-haiku-5-5", "eingabe": 0.10, "cache": 0.01, "ausgabe": 0.50},
@@ -8,7 +8,8 @@
   "chatgpt": {
     "name": "ChatGPT",
     "meldung": {"modell": "gpt-6-luna", "eingabe": 0.10, "cache": 0.01, "ausgabe": 0.50},
-    "antwort": {"modell": "gpt-6.2-sol", "eingabe": 2.00, "cache": 0.10, "ausgabe": 10.00}
+    "antwort": {"modell": "gpt-6.2-sol", "eingabe": 2.00, "cache": 0.10, "ausgabe": 10.00},
+    "bild": {"kosten": 0.053}
   },
   "deepseek": {
     "name": "DeepSeek",

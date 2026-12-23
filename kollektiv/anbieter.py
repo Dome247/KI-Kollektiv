@@ -2,16 +2,22 @@
 
 bid(system, prompt)             -> (dict, Usage)
 answer(system, history, prompt) -> Generator von Textstücken, danach self-contained Usage
+
+Wer mehr kann, nennt es im Feld kann:
+"web"    -> answer(..., web=True) darf im Internet suchen
+"bilder" -> draw(..., bilder, vorlage) hängt fertige Bilder als Bytes an die Liste bilder an
 """
 import json
+import struct
 import time
+import zlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import anthropic
 import openai
 
-KATEGORIEN = ["Programmieren", "Texte", "Wissen", "Analyse & Logik", "Kreatives", "Planung", "Alltag"]
+KATEGORIEN = ["Programmieren", "Texte", "Wissen", "Analyse & Logik", "Kreatives", "Planung", "Alltag", "Bilder"]
 
 BID_SCHEMA = {
     "type": "object",
@@ -22,8 +28,9 @@ BID_SCHEMA = {
         "themen": {"type": "array", "items": {"type": "string"}},
         "eignung": {"type": "integer"},
         "antwort_tokens": {"type": "integer"},
+        "websuche": {"type": "boolean"},
     },
-    "required": ["beitragen", "beitrag", "kategorie", "themen", "eignung", "antwort_tokens"],
+    "required": ["beitragen", "beitrag", "kategorie", "themen", "eignung", "antwort_tokens", "websuche"],
     "additionalProperties": False,
 }
 
@@ -68,7 +75,8 @@ def clean_bid(raw):
     themen = [t for t in (" ".join(x.split()).strip(" .,#")[:40] for x in themen if isinstance(x, str)) if t][:3]
     return {"beitragen": raw["beitragen"], "beitrag": str(raw.get("beitrag") or "")[:400],
             "kategorie": kat if kat in KATEGORIEN else "Alltag",
-            "themen": themen, "eignung": eignung, "antwort_tokens": tokens}
+            "themen": themen, "eignung": eignung, "antwort_tokens": tokens,
+            "websuche": raw.get("websuche") is True}
 
 
 def _parse_json(text):
@@ -187,18 +195,30 @@ class OpenAIStyleProvider:
             yield "\n\n[Antwort wegen Längenlimit abgeschnitten]"
 
 
+def demo_png(n=160):
+    """Kleiner Farbverlauf als Platzhalter für ein erzeugtes Bild."""
+    zeilen = b"".join(b"\0" + bytes(c for x in range(n) for c in (11 + x // 3, 110 + y // 2, 117 + x // 2))
+                      for y in range(n))
+    def teil(art, d):
+        return struct.pack(">I", len(d)) + art + d + struct.pack(">I", zlib.crc32(art + d))
+    return (b"\x89PNG\r\n\x1a\n" + teil(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))
+            + teil(b"IDAT", zlib.compress(zeilen)) + teil(b"IEND", b""))
+
+
 class DemoProvider:
     """Vorgetäuschte KI zum Ausprobieren ohne Schlüssel. Ruft nichts im Internet auf."""
-    STAERKEN = {"claude": {"Texte": 90, "Programmieren": 88}, "chatgpt": {"Alltag": 85, "Kreatives": 88},
+    STAERKEN = {"claude": {"Texte": 90, "Programmieren": 88}, "chatgpt": {"Alltag": 85, "Kreatives": 88, "Bilder": 90},
                 "deepseek": {"Analyse & Logik": 90, "Programmieren": 84}}
 
     def __init__(self, ki, cfg, delay=0.03):
         self.ki, self.cfg, self.delay = ki, cfg, delay
+        self.kann = {"bilder"} if ki == "chatgpt" else set()
 
     def bid(self, system, prompt):
         time.sleep(self.delay * 10)
         q = prompt.rsplit("FRAGE:", 1)[-1].lower()
         kat = next((k for k, words in {
+            "Bilder": ["bild", "zeichne", "male "],
             "Programmieren": ["code", "python", "app", "programm"], "Texte": ["text", "brief", "mail"],
             "Analyse & Logik": ["rechne", "vergleich", "warum", "analys"],
             "Kreatives": ["idee", "geschichte", "name"]}.items() if any(w in q for w in words)), "Alltag")
@@ -215,6 +235,12 @@ class DemoProvider:
             time.sleep(self.delay)
             yield w + " "
         usage_out.append(Usage(eingabe=600, ausgabe=300))
+
+    def draw(self, system, history, prompt, usage_out, bilder, vorlage=None):
+        time.sleep(self.delay * 10)
+        yield "Demo-Bild, ohne echte KI erzeugt."
+        bilder.append(demo_png())
+        usage_out.append(Usage(eingabe=600, ausgabe=50))
 
 
 def make_provider(ki, cfg, key):

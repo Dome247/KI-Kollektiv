@@ -42,6 +42,8 @@ button.haupt { background: var(--wasser); color: var(--auf-wasser); border-color
 .fuss button[aria-pressed=true] { background: var(--wasser); color: var(--auf-wasser); border-color: var(--wasser); }
 .kosten { margin-right: auto; font-variant-numeric: tabular-nums; }
 .inhalt { overflow-wrap: anywhere; user-select: text; }
+.bild { margin: 0; } .bild img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 6px; }
+.bild button { padding: 2px 9px; font-size: 13px; }
 .inhalt:empty { display: none; }
 .inhalt > * { margin: 0 0 10px; } .inhalt > :last-child { margin-bottom: 0; }
 .inhalt h4 { font-size: 15px; } .inhalt ul, .inhalt ol { padding-left: 20px; }
