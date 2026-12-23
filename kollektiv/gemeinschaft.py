@@ -14,10 +14,11 @@ from .anbieter import KATEGORIEN
 
 GEWICHT_FREMDE = .2       # eine fremde Bewertung zählt ein Fünftel einer eigenen aus demselben Bereich
 HOECHSTGEWICHT = 3        # alle fremden zusammen zählen höchstens so viel wie 3 eigene
-HOECHSTENS_PRO_PERSON = 10  # mehr Bewertungen je Modell und Bereich verstärken die Stimme einer Person nicht
+HOECHSTENS_PRO_PERSON = 1000  # so viele Bewertungen je Modell und Bereich zählen von einer Person
 GEWICHT_ALTES_MODELL = .3
 AUFFAELLIG_AB = 10        # erst ab so vielen Bewertungen in einem Bereich wird verglichen
 AUFFAELLIG_PERSONEN = 3   # und nur, wenn so viele andere Personen dort bewertet haben
+VERGLEICH_PRO_PERSON = 10 # beim Vergleich wiegen alle ähnlich viel, sonst gälten bei einem Vielbewerter die Ehrlichen als auffällig
 AUFFAELLIG_ABWEICHUNG = 4 # in Standardabweichungen
 
 MAX_BYTES = 100_000
@@ -167,7 +168,7 @@ class Gemeinschaft:
                       if all(x[k] == w[k] for k in ("ki", "modell", "bereich"))]
             if len(andere) < AUFFAELLIG_PERSONEN:
                 continue
-            m = [(min(x["bewertet"], HOECHSTENS_PRO_PERSON), x["hilfreich"] / x["bewertet"]) for x in andere]
+            m = [(min(x["bewertet"], VERGLEICH_PRO_PERSON), x["hilfreich"] / x["bewertet"]) for x in andere]
             zahl = sum(g for g, _ in m) + 2
             q = (sum(g * r for g, r in m) + 1) / zahl
             if abs(w["hilfreich"] - n * q) >= AUFFAELLIG_ABWEICHUNG * sqrt(q * (1 - q) * n * (1 + n / zahl)):

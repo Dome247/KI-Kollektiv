@@ -75,8 +75,8 @@ def test_foreign_ratings_help_but_own_count_more(tmp_path):
 
 
 def test_one_person_has_limited_influence(tmp_path):
-    g = gemeinschaft(tmp_path, datei(1, 0, 5000), datei(2, 10, 10), datei(3, 10, 10))
-    assert g.erfahrung("claude", "Texte", NEU)["quote"] == pytest.approx(200 / 3)
+    g = gemeinschaft(tmp_path, datei(1, 0, 5000), datei(2, 500, 500), datei(3, 500, 500))
+    assert g.erfahrung("claude", "Texte", NEU)["quote"] == pytest.approx(50)
 
 
 def test_old_model_counts_less(tmp_path):
@@ -96,6 +96,14 @@ def test_suspicious_person_is_marked_and_fully_removable(tmp_path):
     assert g.erfahrung("claude", "Texte", NEU) == vorher
     with pytest.raises(ValueError):
         g.sperren("../x", True)
+
+
+def test_heavy_manipulator_does_not_make_honest_people_look_suspicious(tmp_path):
+    g = gemeinschaft(tmp_path, datei(1, 0, 1000), *[datei(i, 8 + i % 2, 10) for i in range(2, 7)])
+    assert [p["person"] for p in g.uebersicht()["personen"] if p["auffaellig"]] == [kennung(1)]
+    assert g.erfahrung("claude", "Texte", NEU)["quote"] < 10  # bis zum Ausschluss überstimmt so jemand die anderen
+    g.sperren(kennung(1), True)
+    assert g.erfahrung("claude", "Texte", NEU)["quote"] > 80
 
 
 def test_shipped_block_list_applies_to_everyone(tmp_path):
