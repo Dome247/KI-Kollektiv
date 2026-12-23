@@ -45,3 +45,9 @@ Bewertungsquoten. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung
   jedes Aufrufs, auch der Meldungen), nur auf diesem Rechner
 
 Tests: `.venv\Scripts\python -m pytest`
+
+## Lizenz
+[MIT-Lizenz](LICENSE), © 2026 Dome247. Du darfst das Programm frei nutzen, verändern und weitergeben, auch kommerziell.
+Bedingung: Der Urheberhinweis und der Lizenztext bleiben in Kopien und wesentlichen Teilen erhalten.
+
+Über eine sichtbare Quellenangabe freue ich mich: „KI-Kollektiv von Dome247, https://github.com/Dome247/KI-Kollektiv“
