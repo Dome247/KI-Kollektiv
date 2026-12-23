@@ -1,0 +1,40 @@
+# KI-Kollektiv
+
+Desktop-App, die Claude, ChatGPT und DeepSeek gemeinsam an einer Frage arbeiten lässt.
+
+![Python](https://img.shields.io/badge/Python-3.13-blue) Prototyp für Windows, entwickelt mit Claude Code.
+
+## Starten
+Benötigt wird [Python](https://www.python.org/downloads/) (getestet mit 3.13). Projekt herunterladen, entpacken, dann
+`KI-Kollektiv starten.bat` doppelklicken. Ohne Schlüssel läuft die Demo (der Zusatz `--demo` erzwingt sie).
+Für echte Antworten in den Einstellungen API-Schlüssel eintragen:
+- Claude: https://platform.claude.com
+- ChatGPT: https://platform.openai.com
+- DeepSeek: https://platform.deepseek.com
+
+Die API wird getrennt nach Verbrauch bezahlt. ChatGPT Plus und Claude Pro enthalten kein API-Guthaben. Teurere Abos
+(ChatGPT Pro und Business, Claude Max und Team) enthalten monatliches API-Guthaben, das man erst freischalten muss.
+
+## Ablauf
+1. **Meldung:** Ein kleines, billiges Modell jedes Anbieters schätzt ein, ob sein großes Modell etwas beiträgt.
+2. **Auswahl:** Die Selbsteinschätzung wird mit deinen Bewertungen verrechnet. Dasselbe Thema zählt dreifach, derselbe
+   Bereich einfach, alles andere kaum. Hohe Kosten ziehen bis zu 10 Punkte ab. Wenig
+   erprobte KIs bekommen einen kleinen Neugier-Bonus.
+3. **Arbeit:** *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Alle*: unabhängige Antworten.
+4. **Lernen:** Jede Bewertung verändert den Kompetenzgraphen. Alte Bewertungen verblassen (Halbwertszeit 90 Tage), nach
+   einem Modellwechsel zählt frühere Erfahrung nur noch zu 30 %. Wer oft nichts zu ergänzen hat, wird seltener gefragt.
+   Die Modelle selbst werden dabei nicht verändert.
+
+## Datenschutz
+Jede Frage geht an alle Anbieter, deren Schlüssel eingetragen ist, zusammen mit einer Liste bisheriger Themen und
+Bewertungsquoten. Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung, alles Übrige lokal im Ordner `daten`.
+
+## Dateien
+- `modelle.json`: Modelle und Preise. Preise ändern sich, bitte gelegentlich prüfen.
+- `kollektiv/kompetenz.py`: Lernregeln. Die Stellschrauben stehen ganz oben.
+- `kollektiv/koordinator.py`: Ablauf einer Runde
+- `kollektiv/anbieter.py`: Verbindung zu den Anbietern
+- `daten/erfahrung.db`: Fragen, Antworten, Bewertungen und Messwerte (Tabelle `messungen`: Tokens, Zeit und Kosten
+  jedes Aufrufs, auch der Meldungen), nur auf diesem Rechner
+
+Tests: `.venv\Scripts\python -m pytest`

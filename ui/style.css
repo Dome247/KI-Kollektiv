@@ -1,0 +1,80 @@
+:root {
+  color-scheme: light dark;
+  --grund: light-dark(#f3f5f4, #151a19); --flaeche: light-dark(#ffffff, #1e2523);
+  --text: light-dark(#1b2422, #e4eae8); --leise: light-dark(#5a6865, #9aa8a4);
+  --linie: light-dark(#d5dcda, #333d3a); --wasser: light-dark(#0b6e75, #5cc3ca);
+  --auf-wasser: light-dark(#ffffff, #0d2224); --rot: light-dark(#a8322a, #f0978f);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--grund); color: var(--text);
+  font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 8px; padding: 10px 20px; }
+h1 { font-size: 17px; font-weight: 600; margin: 0 auto 0 0; }
+h2 { font-size: 18px; margin: 0 0 8px; }
+#summe { color: var(--leise); font-variant-numeric: tabular-nums; margin-right: 8px; }
+button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--linie); border-radius: 6px;
+  padding: 5px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--wasser); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--wasser); outline-offset: 2px; }
+button.haupt { background: var(--wasser); color: var(--auf-wasser); border-color: var(--wasser); }
+#demo { margin: 0; padding: 6px 20px; background: var(--wasser); color: var(--auf-wasser); }
+.spalten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+#koepfe { padding: 6px 20px 10px; border-bottom: 1px solid var(--linie); scrollbar-gutter: stable; overflow-y: auto; flex: none; }
+#koepfe b { display: block; font-weight: 600; }
+#koepfe small { color: var(--leise); }
+#koepfe .aus { opacity: .5; }
+#verlauf { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 16px 20px; }
+#leer { color: var(--leise); max-width: 46ch; margin: 12vh auto; text-align: center; font-size: 17px; }
+.runde { margin-bottom: 32px; }
+.runde > h3 { font-size: 17px; font-weight: 600; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan { color: var(--leise); margin: 2px 0 10px; min-height: 1.55em; }
+.beitrag { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 8px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; align-self: start; }
+.beitrag.lead { border-color: var(--wasser); }
+.beitrag.still { background: transparent; }
+.rolle { font-weight: 600; font-size: 13px; }
+.lead .rolle { color: var(--wasser); }
+.meldung, .fuss { color: var(--leise); font-size: 13px; }
+.fuss { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fuss button { padding: 2px 9px; font-size: 13px; color: var(--text); }
+.fuss button[aria-pressed=true] { background: var(--wasser); color: var(--auf-wasser); border-color: var(--wasser); }
+.kosten { margin-right: auto; font-variant-numeric: tabular-nums; }
+.inhalt { overflow-wrap: anywhere; user-select: text; }
+.inhalt:empty { display: none; }
+.inhalt > * { margin: 0 0 10px; } .inhalt > :last-child { margin-bottom: 0; }
+.inhalt h4 { font-size: 15px; } .inhalt ul, .inhalt ol { padding-left: 20px; }
+pre { overflow-x: auto; padding: 10px; background: var(--grund); border-radius: 6px; }
+code { font: 13px/1.5 Consolas, monospace; background: var(--grund); border-radius: 3px; padding: 1px 3px; }
+pre code { padding: 0; }
+.fehler { color: var(--rot); margin: 0; } .fehler:empty { display: none; }
+#eingabe { display: flex; align-items: end; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--linie); background: var(--flaeche); }
+textarea, input[type=password] { font: inherit; color: inherit; background: var(--grund); border: 1px solid var(--linie);
+  border-radius: 6px; padding: 8px 10px; }
+textarea { flex: 1; min-width: 0; resize: none; max-height: 200px; field-sizing: content; min-height: 62px; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 12px; flex-wrap: wrap; }
+legend { font-size: 13px; color: var(--leise); padding: 0; margin-bottom: 4px; }
+label { white-space: nowrap; } input[type=radio] { accent-color: var(--wasser); margin: 0 5px 0 0; }
+dialog { color: inherit; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; padding: 22px; width: min(680px, 92vw); }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+.feld { display: grid; grid-template-columns: 90px 1fr auto; gap: 10px; align-items: center; margin-bottom: 10px; }
+.feld .abo { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+.feld .abo input { accent-color: var(--wasser); margin: 0 5px 0 0; }
+.feld .abo span { color: var(--leise); }
+menu { display: flex; justify-content: end; gap: 8px; padding: 0; margin: 18px 0 0; }
+#profil, #verbrauch { overflow-x: auto; }
+#d-profil { width: min(860px, 94vw); }
+#graph { width: 100%; height: auto; display: block; margin: 8px 0 14px; }
+#graph text { fill: var(--text); font-size: 13px; pointer-events: none; }
+#graph .titel { fill: var(--leise); font-size: 12px; }
+#graph rect { fill: var(--grund); stroke: var(--linie); }
+#graph g { cursor: pointer; }
+#graph g:hover rect { stroke: var(--wasser); }
+#graph g[aria-pressed=true] rect { stroke: var(--wasser); stroke-width: 2; }
+#graph path { fill: none; transition: opacity .15s; }
+#graph .blass { opacity: .12; }
+#d-verbrauch { width: min(760px, 94vw); }
+#verbrauch h3, #details h3 { font-size: 15px; margin: 20px 0 4px; }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--linie); }
+td { font-variant-numeric: tabular-nums; } td small { color: var(--leise); }

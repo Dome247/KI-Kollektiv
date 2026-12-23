@@ -1,0 +1,275 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const KIS = ["claude", "chatgpt", "deepseek"];
+let status, runde, summe = 0, laeuft = false;
+
+// Modellausgaben werden nur als Text eingesetzt, nie als HTML.
+function inline(ziel, text) {
+  for (const t of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/)) {
+    if (t.length > 2 && t[0] === "`" && t.endsWith("`")) ziel.append(el("code", "", t.slice(1, -1)));
+    else if (t.length > 4 && t.startsWith("**") && t.endsWith("**")) ziel.append(el("strong", "", t.slice(2, -2)));
+    else ziel.append(t);
+  }
+  return ziel;
+}
+function markdown(ziel, text) {
+  ziel.replaceChildren();
+  let absatz = null, liste = null, code = null, m;
+  for (const z of text.split("\n")) {
+    if (/^\s*```/.test(z)) {
+      if (code) code = null; else { const p = el("pre"); code = el("code"); p.append(code); ziel.append(p); }
+      absatz = liste = null; continue;
+    }
+    if (code) { code.append(z + "\n"); continue; }
+    if (!z.trim()) { absatz = null; continue; }
+    if ((m = z.match(/^#{1,6}\s+(.*)/))) { ziel.append(inline(el("h4"), m[1])); absatz = liste = null; continue; }
+    if ((m = z.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)/))) {
+      const art = m[1] ? "UL" : "OL";
+      if (!liste || liste.tagName !== art) { liste = el(art); if (m[2]) liste.start = +m[2]; ziel.append(liste); }
+      liste.append(inline(el("li"), m[3])); absatz = null; continue;
+    }
+    if (absatz) absatz.append(document.createElement("br"));
+    else { absatz = el("p"); ziel.append(absatz); liste = null; }
+    inline(absatz, z);
+  }
+}
+const dollar = x => x.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " $";
+const zahl = (x, n = 0) => x.toLocaleString("de-DE", { minimumFractionDigits: n, maximumFractionDigits: n });
+function messwerte(e) {
+  const ca = e.geschaetzt ? "ca. " : "", s = el("span", "kosten",
+    `${e.abo ? "Abo, Listenwert " : ""}${ca}${dollar(e.kosten)}, ${ca}${zahl(e.eingabe + e.ausgabe)} Tokens, ${zahl(e.sekunden, 1)} s`);
+  s.title = `Gelesen: ${zahl(e.eingabe)} Tokens, davon ${zahl(e.cache)} aus dem Cache\nGeschrieben (samt Nachdenken): ${zahl(e.ausgabe)} Tokens`;
+  return s;
+}
+function buche(x) { summe += x; $("summe").textContent = dollar(summe); }
+
+async function lade() {
+  status = await pywebview.api.status();
+  $("demo").hidden = !status.demo;
+  $("koepfe").replaceChildren(...KIS.map(k => {
+    const an = status.aktiv.includes(k), d = el("div", an ? "" : "aus");
+    d.append(el("b", "", status.kis[k].name), el("small", "", !an ? "kein Zugang" : status.demo ? "Demo" : status.kis[k].modell + (status.abo.includes(k) ? ", über Abo" : "")));
+    return d;
+  }));
+}
+function setzeLauf(an) { laeuft = an; $("senden").hidden = an; $("stopp").hidden = !an; $("stopp").disabled = false;
+  document.querySelectorAll(".nachfragen").forEach(b => b.disabled = an); }
+
+function neueRunde(frage) {
+  $("leer")?.remove();
+  document.querySelectorAll(".nachfragen").forEach(b => b.remove());  // geht nur in der letzten Runde
+  const box = el("section", "runde"), plan = el("p", "plan", "Wer kann etwas beitragen?"), gitter = el("div", "spalten");
+  box.append(el("h3", "", frage), plan, gitter);
+  runde = { plan, karten: {} };
+  for (const k of KIS) {
+    const karte = el("article", "beitrag still"), an = status.aktiv.includes(k);
+    const c = { karte, rolle: el("div", "rolle", an ? "Überlegt" : "Nicht verbunden"), meldung: el("div", "meldung"),
+      inhalt: el("div", "inhalt"), fehler: el("p", "fehler"), fuss: el("div", "fuss"), text: "" };
+    karte.setAttribute("aria-label", status.kis[k].name);
+    karte.append(c.rolle, c.meldung, c.inhalt, c.fehler, c.fuss);
+    gitter.append(karte); runde.karten[k] = c;
+  }
+  $("verlauf").append(box); box.scrollIntoView({ block: "start" });
+}
+function nachfrageKnopf(k) {
+  const b = el("button", "nachfragen", "Trotzdem fragen"); b.disabled = laeuft;
+  b.onclick = async () => { setzeLauf(true); const r = await pywebview.api.einzeln(k); if (r.fehler) { setzeLauf(false); runde.karten[k].fehler.textContent = r.fehler; } };
+  return b;
+}
+function bewertung(id) {
+  const box = document.createDocumentFragment(), paar = [["Hilfreich", 1], ["Nicht hilfreich", 0]].map(([t, w]) => {
+    const b = el("button", "", t); b.setAttribute("aria-pressed", "false");
+    b.onclick = async () => {
+      const an = b.getAttribute("aria-pressed") !== "true";
+      await pywebview.api.bewerten(id, an ? w : null);
+      paar.forEach(x => x.setAttribute("aria-pressed", String(an && x === b)));
+    };
+    return b;
+  });
+  box.append(...paar); return box;
+}
+
+const REAKTION = {
+  meldungskosten: e => { if (!e.abo) buche(e.kosten); },
+  plan: e => {
+    runde.plan.textContent = `${[e.kategorie, ...e.themen].join(", ")}. ${e.grund}`;
+    for (const [k, b] of Object.entries(e.meldungen)) {
+      const c = runde.karten[k], dran = k === e.lead || e.weitere.includes(k);
+      c.meldung.textContent = `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %)`;
+      c.rolle.textContent = dran ? "Wartet" : b.beitragen ? "Hält sich zurück" : "Hat nichts beizutragen";
+      c.meldung.title = `Selbst geschätzt: ${b.eignung} %\nMit Erfahrung aus deinen Bewertungen: ${Math.round(b.qualitaet)} %\nAbzug für Aufwand, Bonus für Neugier: ergibt Nutzen ${Math.round(b.nutzen)}`;
+      if (!dran) c.fuss.replaceChildren(nachfrageKnopf(k));
+    }
+  },
+  start: e => {
+    const c = runde.karten[e.ki]; c.text = ""; c.inhalt.replaceChildren(); c.fuss.replaceChildren(); c.fehler.textContent = "";
+    c.titel = e.rolle === "haupt" ? "Antwort" : "Ergänzung";
+    c.karte.className = "beitrag" + (e.rolle === "haupt" ? " lead" : "");
+    c.rolle.textContent = c.titel + " kommt";
+  },
+  ende: e => {
+    const c = runde.karten[e.ki]; if (!e.abo) buche(e.kosten);
+    if (e.fehler) { c.rolle.textContent = "Ausgefallen"; c.fehler.textContent = e.fehler; c.karte.className = "beitrag still"; return; }
+    if (e.nichts) { c.rolle.textContent = "Hat nichts zu ergänzen"; c.inhalt.replaceChildren(); c.karte.className = "beitrag still"; }
+    else { c.rolle.textContent = c.titel + (e.abgebrochen ? " (abgebrochen)" : ""); markdown(c.inhalt, c.text); }
+    c.fuss.replaceChildren(messwerte(e));
+    if (e.id) c.fuss.append(bewertung(e.id));
+  },
+  fertig: e => {
+    if (e.grund) runde.plan.textContent = e.grund;
+    for (const c of Object.values(runde.karten)) if (["Wartet", "Überlegt"].includes(c.rolle.textContent)) c.rolle.textContent = "Nicht gefragt";
+    setzeLauf(false);
+  },
+};
+async function takt() {
+  try {
+    if (laeuft) {
+      const neu = new Set();
+      for (const e of await pywebview.api.ereignisse()) {
+        if (e.typ === "text") { runde.karten[e.ki].text += e.text; neu.add(e.ki); }
+        else { REAKTION[e.typ](e); neu.delete(e.ki); }
+      }
+      for (const k of neu) markdown(runde.karten[k].inhalt, runde.karten[k].text);
+    }
+  } finally { setTimeout(takt, 100); }
+}
+
+$("eingabe").onsubmit = async ev => {
+  ev.preventDefault();
+  const frage = $("frage").value.trim();
+  if (!frage || laeuft) return;
+  setzeLauf(true); neueRunde(frage);
+  const r = await pywebview.api.fragen(frage, document.querySelector("[name=modus]:checked").value);
+  if (r.fehler) { runde.plan.textContent = r.fehler; setzeLauf(false); } else $("frage").value = "";
+};
+$("frage").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("eingabe").requestSubmit(); } };
+$("stopp").onclick = () => { $("stopp").disabled = true; pywebview.api.stoppen(); };
+function leeren() { $("verlauf").replaceChildren(Object.assign(el("p", "", "Neues Gespräch. Was möchtest du wissen?"), { id: "leer" })); }
+$("b-neu").onclick = async () => { if (!laeuft && !(await pywebview.api.neu()).fehler) leeren(); };
+const ABOTEXT = { fehlt: "ist noch nicht installiert", abgemeldet: "ist nicht angemeldet", bereit: "ist angemeldet" };
+// Nur sichtbar, wenn die optionale Erweiterung kollektiv/abo.py vorhanden ist.
+function aboZeile(k) {
+  const z = el("div", "abo"), l = el("label", "", "Über mein Abo"), c = el("input"), s = el("span", "", "wird geprüft"), b = el("button", "", "Anmelden");
+  c.type = "checkbox"; c.id = "abo-" + k; c.checked = status.abo.includes(k); l.prepend(c); s.id = "abostatus-" + k;
+  b.type = "button"; b.id = "login-" + k; b.disabled = true;
+  b.onclick = async () => { const r = await pywebview.api.anmelden(k); s.textContent = r.fehler || "Melde dich im Browser an und öffne danach die Einstellungen neu."; };
+  z.append(l, s, b); return z;
+}
+async function zeigeAboStatus() {
+  const st = await pywebview.api.abo_status();
+  for (const [k, w] of Object.entries(st)) if ($("abostatus-" + k)) {
+    $("abostatus-" + k).textContent = `${status.werkzeug[k]} ${ABOTEXT[w]}`;
+    $("login-" + k).disabled = w === "fehlt"; $("login-" + k).textContent = w === "bereit" ? "Neu anmelden" : "Anmelden";
+    if (w === "fehlt" && !$("abo-" + k).checked) $("abo-" + k).disabled = true;
+  }
+}
+$("b-einst").onclick = () => {
+  $("einst-fehler").textContent = "";
+  $("felder").replaceChildren(...KIS.map(k => {
+    const da = status.schluessel.includes(k), f = el("div", "feld"), l = el("label", "", status.kis[k].name), i = el("input");
+    i.type = "password"; i.id = "key-" + k; l.htmlFor = i.id; i.autocomplete = "off"; i.placeholder = da ? "gespeichert" : "Schlüssel einfügen";
+    const x = el("button", "", "Entfernen"); x.type = "button"; x.disabled = !da;
+    x.onclick = () => { i.dataset.weg = "1"; i.value = ""; i.placeholder = "wird beim Speichern entfernt"; };
+    f.append(l, i, x);
+    if (status.werkzeug[k]) f.append(aboZeile(k));
+    return f;
+  }));
+  $("d-einst").showModal(); zeigeAboStatus();
+};
+$("speichern").onclick = async () => {
+  try {
+    const r = await pywebview.api.schluessel(Object.fromEntries(KIS.map(k => { const i = $("key-" + k); return [k, i.value || (i.dataset.weg ? null : "")]; })),
+      KIS.filter(k => $("abo-" + k)?.checked));
+    if (r.fehler) { $("einst-fehler").textContent = r.fehler; return; }
+    $("felder").replaceChildren(); $("d-einst").close(); leeren(); await lade();
+  } catch { $("einst-fehler").textContent = "Speichern hat nicht geklappt."; }
+};
+const NS = "http://www.w3.org/2000/svg";
+const svg = (tag, attr, text) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attr)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
+const kurz = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
+
+function zeichneGraph(g) {
+  const themen = g.themen.slice(0, 16), H = Math.max(3 * 64, g.bereiche.length * 40, themen.length * 30) + 30;
+  const bild = svg("svg", { id: "graph", viewBox: `0 0 800 ${H}`, role: "group", "aria-label": "Kompetenzgraph" });
+  const y = (i, n) => 30 + (H - 30) * (i + .5) / n;
+  const orte = {}, kanten = [], knoten = [];
+  const lege = (art, liste, x, b, n) => liste.forEach((e, i) => { orte[art + e.id] = { x, b, y: y(i, liste.length), art, id: e.id, text: kurz(e.text, n), voll: e.text }; });
+  lege("ki", KIS.map(k => ({ id: k, text: status.kis[k].name })), 0, 110, 14);
+  lege("bereich", g.bereiche.map(b => ({ id: b, text: b })), 290, 150, 20);
+  lege("thema", themen.map(t => ({ id: t.name, text: t.name })), 590, 210, 28);
+  [["KI", 0], ["Bereich", 290], ["Thema", 590]].forEach(([t, x]) => bild.append(svg("text", { x, y: 14, class: "titel" }, t)));
+  const linie = (a, b, attr, titel) => {
+    const x1 = a.x + a.b, m = (x1 + b.x) / 2, p = svg("path", { d: `M${x1},${a.y} C${m},${a.y} ${m},${b.y} ${b.x},${b.y}`, ...attr });
+    if (titel) p.append(svg("title", {}, titel));
+    kanten.push({ p, enden: [a, b] }); bild.append(p);
+  };
+  for (const w of g.werte) if (w.art === "bereich") {
+    const q = w.bewertet ? Math.round(100 * w.hilfreich / w.bewertet) : 0;
+    linie(orte["ki" + w.ki], orte["bereich" + w.name], w.bewertet
+      ? { stroke: `color-mix(in oklab, var(--wasser) ${20 + .8 * q}%, var(--linie))`, "stroke-width": 1.5 + Math.min(8, 1.5 * Math.sqrt(w.bewertet)) }
+      : { stroke: "var(--leise)", "stroke-width": 1.5, "stroke-dasharray": "4 4" },
+      `${status.kis[w.ki].name}, ${w.name}: ${w.hilfreich} von ${w.bewertet} hilfreich`);
+  }
+  for (const t of themen) linie(orte["bereich" + t.bereich], orte["thema" + t.name], { stroke: "var(--linie)", "stroke-width": 1.5 });
+  const waehle = o => {
+    const nachbarn = new Set([o]);
+    if (o) for (const k of kanten) if (k.enden.includes(o)) k.enden.forEach(e => nachbarn.add(e));
+    // Beim Thema gehört auch der Weg über den Bereich zu den KIs dazu.
+    const naehe = k => !o || k.enden.includes(o) || (o.art === "thema" && nachbarn.has(k.enden[1]) && g.werte.some(w => w.art === "thema" && w.name === o.id && w.ki === k.enden[0].id));
+    kanten.forEach(k => k.p.classList.toggle("blass", !naehe(k)));
+    knoten.forEach(k => k.e.setAttribute("aria-pressed", String(k.o === o)));
+    $("details").replaceChildren(...details(g, o));
+  };
+  let aktiv = null;
+  for (const o of Object.values(orte)) {
+    const e = svg("g", { tabindex: 0, role: "button", "aria-pressed": "false", "aria-label": o.voll });
+    e.append(svg("rect", { x: o.x + .5, y: o.y - 13, width: o.b - 1, height: 26, rx: 6 }), svg("text", { x: o.x + 10, y: o.y + 4.5 }, o.text), svg("title", {}, o.voll));
+    e.onclick = () => waehle(aktiv = aktiv === o ? null : o);
+    e.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); e.onclick(); } };
+    knoten.push({ e, o }); bild.append(e);
+  }
+  return [bild, () => waehle(null)];
+}
+function details(g, o) {
+  const zeile = (name, w) => [name, w.bewertet ? `${w.hilfreich} von ${w.bewertet}` : "–", `${w.selbst} %`, dollar(w.kosten), w.tokens == null ? null : zahl(w.tokens), w.sekunden == null ? null : `${zahl(w.sekunden, 1)} s`];
+  const kopf = x => [x, "Hilfreich", "Selbst geschätzt", "Kosten", "Tokens", "Zeit"];
+  const name = w => status.kis[w.ki].name;
+  if (!o) return [el("h3", "", "Alle Bereiche"), tabelle(kopf("KI und Bereich"), g.werte.filter(w => w.art === "bereich").map(w => zeile(`${name(w)}, ${w.name}`, w)))];
+  const w = o.art === "ki" ? g.werte.filter(x => x.ki === o.id) : g.werte.filter(x => x.art === o.art && x.name === o.id);
+  return [el("h3", "", o.voll), w.length ? tabelle(kopf(o.art === "ki" ? "Bereich oder Thema" : "KI"), w.map(x => zeile(o.art === "ki" ? x.name : name(x), x))) : el("p", "", "Noch keine Beiträge.")];
+}
+$("b-profil").onclick = async () => {
+  const g = await pywebview.api.graph();
+  if (!g.bereiche.length) $("profil").replaceChildren(el("p", "", "Noch leer. Stell Fragen und bewerte die Antworten, dann wächst hier der Graph."));
+  else { const [bild, start] = zeichneGraph(g), d = el("div"); d.id = "details"; $("profil").replaceChildren(bild, d); start(); }
+  $("d-profil").showModal();
+};
+function tabelle(kopf, zeilen) {
+  const t = el("table"); t.insertRow().append(...kopf.map(x => el("th", "", x)));
+  for (const [name, ...zellen] of zeilen) { const z = t.insertRow(); z.append(el("th", "", name)); for (const x of zellen) z.insertCell().textContent = x ?? "–"; }
+  return t;
+}
+$("b-verbrauch").onclick = async () => {
+  const v = await pywebview.api.verbrauch(), namen = KIS.map(k => status.kis[k].name), w = f => KIS.map(k => v.ki[k] ? f(v.ki[k]) : null);
+  const preis = k => `${zahl(v.preise[k].eingabe, 2)} / ${zahl(v.preise[k].ausgabe, 2)} $`;
+  const teile = [tabelle(["Durchschnitt pro Antwort", ...namen], [
+    ["Antworten bisher", ...w(x => zahl(x.n))],
+    ["Tokens gelesen", ...w(x => zahl(x.eingabe))],
+    ["Tokens geschrieben, samt Nachdenken", ...w(x => zahl(x.ausgabe))],
+    ["Kosten", ...w(x => dollar(x.kosten))],
+    ["Anteil fürs Schreiben", ...w(x => `${x.schreibanteil} %`)],
+    ["Antwortzeit", ...w(x => `${zahl(x.sekunden, 1)} s`)],
+    ["Kosten je hilfreicher Antwort", ...w(x => x.je_hilfreich == null ? null : dollar(x.je_hilfreich))],
+    ["Listenpreis je 1 Mio. Tokens, Lesen / Schreiben", ...KIS.map(preis)]])];
+  const bereiche = [...new Set(v.bereich.map(x => x.kategorie))].sort();
+  if (bereiche.length) teile.push(el("h3", "", "Nach Aufgabe: geschriebene Tokens und Kosten"), tabelle(["Bereich", ...namen],
+    bereiche.map(b => [b, ...KIS.map(k => { const x = v.bereich.find(y => y.ki === k && y.kategorie === b); return x ? `${zahl(x.ausgabe)}, ${dollar(x.kosten)}` : null; })])));
+  if (v.gesamt) teile.push(el("p", "", `Abstimmung untereinander: ${dollar(v.abstimmung)} von insgesamt ${dollar(v.gesamt)} (${zahl(100 * v.abstimmung / v.gesamt, 1)} %).`));
+  if (status.abo.length) teile.push(el("p", "", "Bei Zugang über ein Abo steht hier der Listenwert der API. Bezahlt wird er nicht extra."));
+  $("verbrauch").replaceChildren(...teile); $("d-verbrauch").showModal();
+};
+let gestartet = false;
+async function start() { if (gestartet) return; gestartet = true; await lade(); $("frage").focus(); takt(); }
+window.addEventListener("pywebviewready", start);
+if (window.pywebview?.api?.status) start();

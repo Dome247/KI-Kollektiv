@@ -1,0 +1,154 @@
+"""KI-Kollektiv: Desktop-App. Start: KI-Kollektiv starten.bat"""
+import json
+import queue
+import sys
+import threading
+from pathlib import Path
+
+import keyring
+import webview
+
+from kollektiv.anbieter import DemoProvider, explain, make_provider
+from kollektiv.koordinator import Coordinator
+from kollektiv.speicher import Store
+
+try:  # Optionale Erweiterung, die nur auf dem eigenen Rechner liegt. Ohne sie laufen alle KIs über API-Schlüssel.
+    from kollektiv.abo import WERKZEUG, make_abo, open_login, tool_state
+except ModuleNotFoundError:
+    WERKZEUG = {}
+
+BASE = Path(__file__).resolve().parent
+DIENST = "KI-Kollektiv"
+EINSTELLUNGEN = BASE / "daten" / "einstellungen.json"
+MODI = {"sparsam", "team", "alle"}
+
+
+class Api:
+    """Alles ohne führenden Unterstrich ist aus dem Fenster heraus aufrufbar."""
+
+    def __init__(self, demo=False):
+        self._config = {k: v for k, v in json.loads((BASE / "modelle.json").read_text("utf-8")).items()
+                        if not k.startswith("_")}
+        self._force_demo = demo
+        self._events = queue.Queue()
+        self._busy = threading.Lock()
+        self._build()
+
+    def _keys(self):
+        if self._force_demo:
+            return {}
+        return {ki: key for ki in self._config if (key := keyring.get_password(DIENST, ki))}
+
+    def _abos(self):
+        """KIs, die über ein Abo statt über einen Schlüssel laufen."""
+        try:
+            abos = json.loads(EINSTELLUNGEN.read_text("utf-8")).get("abo", [])
+        except (OSError, ValueError, AttributeError):
+            return []
+        return [] if self._force_demo else [k for k in WERKZEUG if k in abos]
+
+    def _build(self):
+        keys, abos = self._keys(), self._abos()
+        self._demo = not keys and not abos
+        if self._demo:
+            providers, store = {k: DemoProvider(k, c) for k, c in self._config.items()}, Store(":memory:")
+        else:
+            (BASE / "daten").mkdir(exist_ok=True)
+            providers = {k: make_abo(k, c, BASE / "daten" / "leer") if k in abos else make_provider(k, c, keys[k])
+                         for k, c in self._config.items() if k in abos or k in keys}
+            store = Store(BASE / "daten" / "erfahrung.db")
+        self._active = list(providers)
+        self._co = Coordinator(providers, self._config, store, self._events.put)
+
+    def _run(self, fn, *args):
+        if not self._busy.acquire(blocking=False):
+            return {"fehler": "Es läuft noch eine Runde."}
+
+        def work():
+            try:
+                fn(*args)
+            except Exception as e:
+                self._events.put({"typ": "fertig", "grund": explain(e)})
+            finally:
+                self._busy.release()
+        threading.Thread(target=work, daemon=True).start()
+        return {}
+
+    def status(self):
+        return {"demo": self._demo, "aktiv": self._active, "abo": self._abos(), "schluessel": list(self._keys()),
+                "werkzeug": {k: w["name"] for k, w in WERKZEUG.items()},                 "kis": {k: {"name": c["name"], "modell": c["antwort"]["modell"]} for k, c in self._config.items()}}
+
+    def verbrauch(self):
+        return {**self._co.store.usage(self._config), "preise": {k: c["antwort"] for k, c in self._config.items()}}
+
+    def fragen(self, frage, modus):
+        frage = str(frage).strip()
+        if not frage or modus not in MODI:
+            return {"fehler": "Bitte gib eine Frage ein."}
+        return self._run(self._co.ask, frage, modus)
+
+    def einzeln(self, ki):
+        return self._run(self._co.ask_one, ki)
+
+    def stoppen(self):
+        self._co.stop.set()
+
+    def ereignisse(self):
+        out = []
+        while not self._events.empty():
+            out.append(self._events.get())
+        return out
+
+    def bewerten(self, beitrag_id, wert):
+        self._co.store.rate(beitrag_id, wert)
+        return {}
+
+    def graph(self):
+        return self._co.store.graph()
+
+    def abo_status(self):
+        return {ki: tool_state(ki) for ki in WERKZEUG}
+
+    def anmelden(self, ki):
+        try:
+            open_login(ki)
+            return {}
+        except Exception as e:
+            return {"fehler": explain(e)}
+
+    def schluessel(self, eingaben, abos=()):
+        """Leere Felder bleiben unverändert, None löscht den Schlüssel."""
+        if not self._busy.acquire(blocking=False):
+            return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
+        try:
+            for ki, key in eingaben.items():
+                if ki not in self._config:
+                    continue
+                if key is None:
+                    if keyring.get_password(DIENST, ki):
+                        keyring.delete_password(DIENST, ki)
+                elif key.strip():
+                    keyring.set_password(DIENST, ki, key.strip())
+            EINSTELLUNGEN.parent.mkdir(exist_ok=True)
+            EINSTELLUNGEN.write_text(json.dumps({"abo": [k for k in WERKZEUG if k in abos]}), "utf-8")
+            self._build()
+            return {}
+        finally:
+            self._busy.release()
+
+    def neu(self):
+        if self._busy.locked():
+            return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
+        self._co.rounds.clear()
+        self._co.last_used.clear()
+        return {}
+
+
+def create_window(demo=False):
+    return webview.create_window("KI-Kollektiv", str(BASE / "ui" / "index.html"), js_api=Api(demo),
+                                 width=1280, height=860, min_size=(760, 560))
+
+
+if __name__ == "__main__":
+    create_window("--demo" in sys.argv)
+    webview.start()

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KI-Kollektiv</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>KI-Kollektiv</h1>
+  <span id="summe" title="Kosten seit dem Start der App">0,0000 $</span>
+  <button id="b-profil">Kompetenzgraph</button>
+  <button id="b-verbrauch">Verbrauch</button>
+  <button id="b-neu">Neues Gespräch</button>
+  <button id="b-einst">Einstellungen</button>
+</header>
+<p id="demo" hidden>Demo ohne echte KI, Kosten und Tokens sind Beispielwerte. Richte in den Einstellungen mindestens einen Zugang ein.</p>
+<div id="koepfe" class="spalten"></div>
+<main id="verlauf"><p id="leer">Stell eine Frage. Alle drei melden sich kurz, und nur wer etwas beizutragen hat, arbeitet.</p></main>
+<form id="eingabe">
+  <textarea id="frage" rows="2" placeholder="Frage an das Kollektiv" aria-label="Frage"></textarea>
+  <fieldset>
+    <legend>Wer arbeitet?</legend>
+    <label title="Nur die am besten passende KI antwortet"><input type="radio" name="modus" value="sparsam">Sparsam</label>
+    <label title="Eine KI antwortet, die anderen ergänzen nur, was fehlt"><input type="radio" name="modus" value="team" checked>Team</label>
+    <label title="Alle antworten unabhängig voneinander, gut zum Vergleichen"><input type="radio" name="modus" value="alle">Alle</label>
+  </fieldset>
+  <button id="senden" class="haupt">Fragen</button>
+  <button id="stopp" type="button" hidden>Stopp</button>
+</form>
+<dialog id="d-einst">
+  <form method="dialog">
+    <h2>Zugänge</h2>
+    <p>Jede KI läuft über einen API-Schlüssel. Die Schlüssel liegen in der Windows-Anmeldeinformationsverwaltung. Ein leeres Feld ändert nichts. Beim Speichern beginnt ein neues Gespräch.</p>
+    <div id="felder"></div>
+    <p id="einst-fehler" class="fehler"></p>
+    <menu><button value="zu">Abbrechen</button><button id="speichern" class="haupt" type="button">Speichern</button></menu>
+  </form>
+</dialog>
+<dialog id="d-profil">
+  <form method="dialog">
+    <h2>Wer kann was?</h2>
+    <p>Jede Bewertung verändert diesen Graphen. Er entscheidet mit, wer beim nächsten Mal arbeitet. Klick auf einen Knoten für Einzelheiten.</p>
+    <div id="profil"></div>
+    <p class="meldung">Dicke der Linie: Zahl deiner Bewertungen. Kräftige Farbe: oft hilfreich, blass: selten. Gestrichelt: noch nicht bewertet.</p>
+    <menu><button class="haupt" value="zu">Schließen</button></menu>
+  </form>
+</dialog>
+<dialog id="d-verbrauch">
+  <form method="dialog">
+    <h2>Was kostet eine Antwort?</h2>
+    <div id="verbrauch"></div>
+    <p class="meldung">Tokens sind Textstückchen. Jede KI zerlegt Text etwas anders, und große Modelle rechnen pro Token mehr als kleine. Tokens zeigen deshalb nur innerhalb derselben KI den Aufwand zuverlässig.</p>
+    <menu><button class="haupt" value="zu">Schließen</button></menu>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

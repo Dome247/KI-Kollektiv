@@ -1,0 +1,19 @@
+{
+  "_hinweis": "Preise in US-Dollar pro 1 Million Tokens, Stand 23.12.2026. 'meldung' ist das kleine Modell fuer die Selbsteinschaetzung, 'antwort' das grosse fuer den eigentlichen Beitrag.",
+  "claude": {
+    "name": "Claude",
+    "meldung": {"modell": "claude-haiku-5-5", "eingabe": 0.10, "cache": 0.01, "ausgabe": 0.50},
+    "antwort": {"modell": "claude-opus-5-6", "eingabe": 4.00, "cache": 0.20, "ausgabe": 20.00}
+  },
+  "chatgpt": {
+    "name": "ChatGPT",
+    "meldung": {"modell": "gpt-6-luna", "eingabe": 0.10, "cache": 0.01, "ausgabe": 0.50},
+    "antwort": {"modell": "gpt-6.2-sol", "eingabe": 2.00, "cache": 0.10, "ausgabe": 10.00}
+  },
+  "deepseek": {
+    "name": "DeepSeek",
+    "spitzenzeit_faktor": 2,
+    "meldung": {"modell": "deepseek-flash", "eingabe": 0.15, "cache": 0.003, "ausgabe": 0.60},
+    "antwort": {"modell": "deepseek-v4-pro", "eingabe": 0.66, "cache": 0.022, "ausgabe": 1.98}
+  }
+}
