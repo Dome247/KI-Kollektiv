@@ -4,3 +4,6 @@ pywebview==6.2.1
 keyring==25.7.0
 pypdf==7.4.2
 pytest==9.2.0
+openpyxl==3.1.5
+python-docx==1.2.0
+reportlab==5.2.0

@@ -1,4 +1,5 @@
 """Erfahrungsspeicher: Was hat welche KI beigetragen, und wie hilfreich war es?"""
+import re
 import sqlite3
 import threading
 import time
@@ -80,6 +81,25 @@ class Store:
                 "SELECT b.id, b.zeit, b.ki, b.kategorie, b.bewertung, b.selbst, b.kosten, m.modell, m.sekunden,"
                 " m.ausgabe FROM beitraege b LEFT JOIN messungen m ON m.beitrag_id=b.id GROUP BY b.id").fetchall()
         return [{**dict(r), "themen": themen.get(r["id"], [])} for r in rows]
+
+    def helpful(self, frage, themen, ohne=(), anzahl=2):
+        """Früher als hilfreich bewertete Antworten, die zur Frage passen: gleiches Thema oder mehrere gleiche Wörter."""
+        def words(t):
+            return set(re.findall(r"\w{5,}", t.lower()))
+        gesucht, worte = {t.lower() for t in themen}, words(frage)
+        with self._lock:
+            zu = {}
+            for r in self._db.execute("SELECT beitrag_id, thema FROM themen"):
+                zu.setdefault(r["beitrag_id"], set()).add(r["thema"].lower())
+            rows = self._db.execute("SELECT id, ki, frage, antwort FROM beitraege WHERE bewertung=1 AND kategorie!='Bilder'"
+                                    " ORDER BY id DESC LIMIT 1000").fetchall()
+        treffer = []
+        for r in rows:
+            gleich = len(worte & words(r["frage"]))
+            punkte = 2 * len(gesucht & zu.get(r["id"], set())) + gleich
+            if r["id"] not in ohne and punkte >= 2:
+                treffer.append((punkte, r["id"], dict(r)))
+        return [t[2] for t in sorted(treffer, key=lambda t: t[:2], reverse=True)[:anzahl]]
 
     def supplements(self, ki, kategorie):
         with self._lock:
@@ -164,5 +184,5 @@ class Store:
         with self._lock:
             r = self._db.execute(
                 "SELECT COUNT(*) n, AVG(ausgabe_tokens) a FROM (SELECT ausgabe_tokens FROM beitraege"
-                " WHERE ki=? AND rolle=? ORDER BY id DESC LIMIT 20)", (ki, rolle)).fetchone()
+                " WHERE ki=? AND rolle=? AND kategorie!='Bilder' ORDER BY id DESC LIMIT 20)", (ki, rolle)).fetchone()
         return r["a"] if r["n"] >= 3 else None

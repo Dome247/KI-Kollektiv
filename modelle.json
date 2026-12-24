@@ -1,15 +1,17 @@
 {
-  "_hinweis": "Preise in US-Dollar pro 1 Million Tokens, Stand 23.12.2026. 'meldung' ist das kleine Modell fuer die Selbsteinschaetzung, 'antwort' das grosse fuer den eigentlichen Beitrag. 'bild' ist der ungefaehre Listenwert eines Bildes in ueblicher Qualitaet.",
+  "_hinweis": "Preise in US-Dollar pro 1 Million Tokens, Stand 23.12.2026. 'meldung' ist das kleine Modell fuer die Selbsteinschaetzung, 'antwort' das grosse fuer den eigentlichen Beitrag. 'bild' ist das Bildmodell mit Preisen pro 1 Million Tokens, 'kosten' der ungefaehre Preis eines Bildes. 'suche' ist der Preis einer Internetsuche.",
   "claude": {
     "name": "Claude",
     "meldung": {"modell": "claude-haiku-5-5", "eingabe": 0.10, "cache": 0.01, "ausgabe": 0.50},
-    "antwort": {"modell": "claude-opus-5-6", "eingabe": 4.00, "cache": 0.20, "ausgabe": 20.00}
+    "antwort": {"modell": "claude-opus-5-6", "eingabe": 4.00, "cache": 0.20, "ausgabe": 20.00},
+    "suche": {"kosten": 0.01}
   },
   "chatgpt": {
     "name": "ChatGPT",
     "meldung": {"modell": "gpt-6-luna", "eingabe": 0.10, "cache": 0.01, "ausgabe": 0.50},
     "antwort": {"modell": "gpt-6.2-sol", "eingabe": 2.00, "cache": 0.10, "ausgabe": 10.00},
-    "bild": {"kosten": 0.053}
+    "suche": {"kosten": 0.01},
+    "bild": {"modell": "gpt-image-2.5-flare", "qualitaet": "medium", "kosten": 0.014, "text_ein": 5.00, "bild_ein": 8.00, "ausgabe": 30.00}
   },
   "deepseek": {
     "name": "DeepSeek",

@@ -54,7 +54,7 @@ async function lade() {
   }));
 }
 function setzeLauf(an) { laeuft = an; $("senden").hidden = an; $("stopp").hidden = !an; $("stopp").disabled = false;
-  document.querySelectorAll(".nachfragen").forEach(b => b.disabled = an); }
+  document.querySelectorAll(".nachfragen, .original button, .zusammen").forEach(b => b.disabled = an); }
 
 // Anhänge: Python liest sie nur ein. Verschickt werden sie erst mit der Frage.
 let anhaenge = [];
@@ -100,19 +100,71 @@ addEventListener("drop", e => { if (!mitDatei(e)) return; e.preventDefault(); zi
 
 function neueRunde(frage) {
   $("leer")?.remove();
-  document.querySelectorAll(".nachfragen").forEach(b => b.remove());  // geht nur in der letzten Runde
+  document.querySelectorAll(".nachfragen, .original, .zusammen").forEach(b => b.remove());  // geht nur in der letzten Runde
   const box = el("section", "runde"), plan = el("p", "plan", "Wer kann etwas beitragen?"), gitter = el("div", "spalten");
   box.append(el("h3", "", frage), ...anhaenge.map(marke), plan, gitter);
-  runde = { plan, karten: {} };
+  runde = { box, plan, karten: {} };
   for (const k of KIS) {
     const karte = el("article", "beitrag still"), an = status.aktiv.includes(k);
     const c = { karte, rolle: el("div", "rolle", an ? "Überlegt" : "Nicht verbunden"), meldung: el("div", "meldung"),
-      inhalt: el("div", "inhalt"), fehler: el("p", "fehler"), fuss: el("div", "fuss"), text: "" };
+      inhalt: el("div", "inhalt"), fehler: el("p", "fehler"), fuss: el("div", "fuss"), original: el("div", "original"), basis: "beitrag", text: "" };
     karte.setAttribute("aria-label", status.kis[k].name);
-    karte.append(c.rolle, c.meldung, c.inhalt, c.fehler, c.fuss);
+    karte.append(c.rolle, c.meldung, c.inhalt, c.fehler, c.fuss, c.original);
     gitter.append(karte); runde.karten[k] = c;
   }
   $("verlauf").append(box); box.scrollIntoView({ block: "start" });
+}
+// Wohin ein Beitrag gehört: in die Karte der KI, darunter (gegenseitiges Lesen) oder in das gemeinsame Ergebnis.
+function ziel(e) {
+  const c = runde.karten[e.ki];
+  if (e.rolle !== "pruefung" && e.rolle !== "gemeinsam") return c;
+  const wo = e.rolle === "gemeinsam" ? runde : c;
+  if (!wo[e.rolle]) {
+    const karte = el(e.rolle === "gemeinsam" ? "article" : "div"), z = { karte, basis: e.rolle === "gemeinsam" ? "beitrag gemeinsam" : "pruefung",
+      rolle: el("div", "rolle"), inhalt: el("div", "inhalt"), fehler: el("p", "fehler"), fuss: el("div", "fuss"), text: "" };
+    karte.append(z.rolle, z.inhalt, z.fehler, z.fuss);
+    if (e.rolle === "gemeinsam") runde.box.append(karte); else c.original.before(karte);
+    wo[e.rolle] = z;
+  }
+  return wo[e.rolle];
+}
+function kopiere(text) {
+  const t = el("textarea"); t.value = text; document.body.append(t); t.select();
+  const ok = document.execCommand("copy"); t.remove(); return ok;
+}
+function originalKnopf(k) {
+  const c = runde.karten[k], b = el("button", "", "Im Original öffnen"), name = status.kis[k].name;
+  b.type = "button"; b.title = `Kopiert die Frage samt Beiträgen der anderen und öffnet ${name} im Browser, mit allen Funktionen dort`;
+  b.onclick = async () => {
+    const ok = kopiere(await pywebview.api.original(k));
+    await pywebview.api.original_oeffnen(k);
+    const p = el("p", "meldung", ok ? `Die Frage ist kopiert. Füge sie bei ${name} mit Strg+V ein und hol die Antwort hierher zurück. Anhänge musst du dort selbst hinzufügen.`
+      : "Kopieren hat nicht geklappt. Bitte kopiere die Frage selbst."), t = el("textarea"), n = el("button", "", "Antwort übernehmen"), f = el("p", "fehler");
+    t.rows = 2; t.placeholder = `Antwort von ${name} hier einfügen`; t.setAttribute("aria-label", t.placeholder); n.type = "button";
+    n.onclick = async () => {
+      const r = await pywebview.api.einfuegen(k, t.value);
+      if (r.fehler) { f.textContent = r.fehler; return; }
+      c.text = t.value; c.karte.className = c.basis; c.rolle.textContent = "Antwort aus dem Original"; c.fehler.textContent = "";
+      c.pruefung?.karte.remove(); delete c.pruefung;
+      markdown(c.inhalt, c.text); c.fuss.replaceChildren(bewertung(r.id)); c.original.replaceChildren(originalKnopf(k));
+      zusammenKnopf(r.anzahl);
+    };
+    c.original.replaceChildren(p, t, n, f);
+  };
+  return b;
+}
+function zusammenKnopf(anzahl) {
+  runde.box.querySelector(".zusammen")?.remove();
+  if (anzahl < 2 || !status.aktiv.length) return;
+  const b = el("button", "zusammen", "Voneinander lernen lassen"); b.type = "button";
+  b.title = "Die KIs lesen die Beiträge der anderen, berichtigen Fehler und schreiben ein gemeinsames Ergebnis";
+  b.onclick = async () => { b.remove(); setzeLauf(true); const r = await pywebview.api.zusammen(); if (r.fehler) { setzeLauf(false); runde.plan.textContent = r.fehler; } };
+  runde.box.append(b);
+}
+function dateifeld(d) {
+  const p = el("p", "datei"), b = el("button", "", "Speichern"); b.type = "button";
+  b.onclick = async () => { const r = await pywebview.api.datei_speichern(d.id, d.name); if (r.ok || r.fehler) b.textContent = r.ok || r.fehler; };
+  p.append(d.name + " ", b); return p;
 }
 function nachfrageKnopf(k, text = "Trotzdem fragen") {
   const b = el("button", "nachfragen", text); b.disabled = laeuft;
@@ -153,34 +205,39 @@ const REAKTION = {
     }
   },
   start: e => {
-    const c = runde.karten[e.ki]; c.text = ""; c.inhalt.replaceChildren(); c.fuss.replaceChildren(); c.fehler.textContent = "";
-    c.titel = e.rolle === "haupt" ? "Antwort" : "Ergänzung";
-    c.karte.className = "beitrag" + (e.rolle === "haupt" ? " lead" : "");
-    c.rolle.textContent = e.bild ? "Bild entsteht" : e.web ? c.titel + " kommt, mit Internetsuche" : c.titel + " kommt";
+    const c = ziel(e), name = status.kis[e.ki].name; c.text = ""; c.inhalt.replaceChildren(); c.fuss.replaceChildren(); c.fehler.textContent = "";
+    c.titel = { haupt: "Antwort", ergaenzung: "Ergänzung", pruefung: "Nach dem Lesen der anderen", gemeinsam: `Gemeinsames Ergebnis, geschrieben von ${name}` }[e.rolle];
+    c.karte.className = c.basis + (["haupt", "gemeinsam"].includes(e.rolle) ? " lead" : "");
+    c.rolle.textContent = e.bild ? "Bild entsteht" : e.web ? c.titel + " kommt, mit Internetsuche" : e.rolle === "pruefung" ? "Liest die anderen Beiträge" : c.titel + " kommt";
   },
   ende: e => {
-    const c = runde.karten[e.ki]; if (!e.abo) buche(e.kosten);
-    if (e.fehler) { c.rolle.textContent = "Ausgefallen"; c.fehler.textContent = e.fehler; c.karte.className = "beitrag still"; return; }
-    if (e.nichts) { c.rolle.textContent = "Hat nichts zu ergänzen"; c.inhalt.replaceChildren(); c.karte.className = "beitrag still"; }
-    else { c.rolle.textContent = c.titel + (e.abgebrochen ? " (abgebrochen)" : ""); markdown(c.inhalt, c.text); for (const n of e.bilder || []) c.inhalt.append(bildfeld(n)); }
+    const c = ziel(e); if (!e.abo) buche(e.kosten);
+    if (e.fehler) { c.rolle.textContent = "Ausgefallen"; c.fehler.textContent = e.fehler; c.karte.className = c.basis + " still"; return; }
+    if (e.nichts) { c.rolle.textContent = e.rolle === "pruefung" ? "Hat gelesen, nichts zu berichtigen" : "Hat nichts zu ergänzen"; c.inhalt.replaceChildren(); c.karte.className = c.basis + " still"; }
+    else { c.rolle.textContent = c.titel + (e.abgebrochen ? " (abgebrochen)" : ""); c.text = e.text ?? c.text; markdown(c.inhalt, c.text);
+      for (const n of e.bilder || []) c.inhalt.append(bildfeld(n)); for (const d of e.dateien || []) c.inhalt.append(dateifeld(d)); }
+    if (!["pruefung", "gemeinsam"].includes(e.rolle) && !e.nichts) c.beitrag = true;
     c.fuss.replaceChildren(messwerte(e));
     if (e.id) c.fuss.append(bewertung(e.id));
   },
   fertig: e => {
     if (e.grund) runde.plan.textContent = e.grund;
     for (const c of Object.values(runde.karten)) if (["Wartet", "Überlegt"].includes(c.rolle.textContent)) c.rolle.textContent = "Nicht gefragt";
+    for (const k of KIS) runde.karten[k].original.replaceChildren(originalKnopf(k));
+    const bild = runde.box.querySelector(".bild");
+    if (!runde.gemeinsam && !bild) zusammenKnopf(Object.values(runde.karten).filter(c => c.beitrag).length);
     setzeLauf(false);
   },
 };
 async function takt() {
   try {
     if (laeuft) {
-      const neu = new Set();
+      const neu = new Set();  // Ziele, deren Text sich geändert hat
       for (const e of await pywebview.api.ereignisse()) {
-        if (e.typ === "text") { runde.karten[e.ki].text += e.text; neu.add(e.ki); }
-        else { REAKTION[e.typ](e); neu.delete(e.ki); }
+        if (e.typ === "text") { const c = ziel(e); c.text += e.text; neu.add(c); }
+        else { REAKTION[e.typ](e); if (e.typ === "ende") neu.delete(ziel(e)); }
       }
-      for (const k of neu) markdown(runde.karten[k].inhalt, runde.karten[k].text);
+      for (const c of neu) markdown(c.inhalt, c.text);
     }
   } finally { setTimeout(takt, 100); }
 }
@@ -190,7 +247,7 @@ $("eingabe").onsubmit = async ev => {
   const frage = $("frage").value.trim();
   if (!frage || laeuft) return;
   setzeLauf(true); neueRunde(frage);
-  const r = await pywebview.api.fragen(frage, document.querySelector("[name=modus]:checked").value);
+  const r = await pywebview.api.fragen(frage, document.querySelector("[name=modus]:checked").value, $("tiefe").value, $("frueher").checked);
   if (r.fehler) { runde.plan.textContent = r.fehler; setzeLauf(false); } else { $("frage").value = ""; anhaenge = []; zeigeAnhaenge(); }
 };
 $("frage").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("eingabe").requestSubmit(); } };

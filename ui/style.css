@@ -49,6 +49,13 @@ button.haupt { background: var(--wasser); color: var(--auf-wasser); border-color
 body.ziehen #eingabe { outline: 2px dashed var(--wasser); outline-offset: -6px; }
 .bild { margin: 0; } .bild img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 6px; }
 .bild button { padding: 2px 9px; font-size: 13px; }
+.pruefung { border-top: 1px solid var(--linie); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.beitrag.gemeinsam { margin-top: 12px; border-width: 2px; }
+.gemeinsam .inhalt { max-width: 80ch; }
+.zusammen { margin-top: 12px; }
+.original { display: grid; gap: 6px; font-size: 13px; justify-items: start; } .original:empty { display: none; }
+.original button, .datei button { padding: 2px 9px; font-size: 13px; }
+.original textarea { width: 100%; }
 .inhalt:empty { display: none; }
 .inhalt > * { margin: 0 0 10px; } .inhalt > :last-child { margin-bottom: 0; }
 .inhalt h4 { font-size: 15px; } .inhalt ul, .inhalt ol { padding-left: 20px; }
@@ -61,6 +68,9 @@ textarea, input[type=password] { font: inherit; color: inherit; background: var(
   border-radius: 6px; padding: 8px 10px; }
 textarea { flex: 1; min-width: 200px; resize: none; max-height: 200px; field-sizing: content; min-height: 62px; }
 fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 12px; flex-wrap: wrap; }
+.feld-klein { font-size: 13px; color: var(--leise); display: grid; gap: 4px; }
+select { font: inherit; font-size: 15px; color: var(--text); background: var(--grund); border: 1px solid var(--linie); border-radius: 6px; padding: 4px 8px; }
+input[type=checkbox] { accent-color: var(--wasser); margin: 0 5px 0 0; }
 legend { font-size: 13px; color: var(--leise); padding: 0; margin-bottom: 4px; }
 label { white-space: nowrap; } input[type=radio] { accent-color: var(--wasser); margin: 0 5px 0 0; }
 dialog { color: inherit; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; padding: 22px; width: min(680px, 92vw); }

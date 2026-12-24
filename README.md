@@ -21,12 +21,21 @@ Die API wird getrennt nach Verbrauch bezahlt. ChatGPT Plus und Claude Pro enthal
    Bereich einfach, alles andere kaum. Hohe Kosten ziehen bis zu 10 Punkte ab. Wenig
    erprobte KIs bekommen einen kleinen Neugier-Bonus.
 3. **Arbeit:** *Empfehlung*: zeigt nur, welche KI sich lohnt, samt Preis und Grundlage. Dafür arbeiten nur die kleinen
-   Modelle. *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Alle*: unabhängige Antworten.
+   Modelle. *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Gemeinsam*: alle antworten, lesen
+   sich gegenseitig, berichtigen Fehler, und eine KI schreibt das gemeinsame Ergebnis. *Alle*: unabhängige Antworten,
+   die sich danach per Knopf ebenso zusammenführen lassen.
    Beiträge, die du als hilfreich bewertest, sind in den nächsten Fragen des Gesprächs als Grundlage gekennzeichnet.
    Fotos, PDFs, Word- und Textdateien lassen sich anhängen. Aus Dokumenten wird auf deinem Rechner reiner Text gelesen.
-   Bilder erzeugen und Internetsuche sind vorbereitet, für Zugänge über API-Schlüssel aber noch nicht angebunden.
+   ChatGPT erzeugt und ändert Bilder, Claude und ChatGPT suchen bei aktuellen Fragen im Internet. Beides kostet extra
+   (ein Bild etwa 1 bis 2 US-Cent, jede Suche 1 US-Cent plus Tokens). Der geschätzte Preis steht da, bevor es losgeht.
+   Für Bilder verlangt OpenAI eventuell eine bestätigte Organisation.
+   Auf Wunsch entstehen Dateien (Excel, Word, PDF, CSV und andere). Die KI schreibt nur den Inhalt, die App baut daraus
+   die Datei. Auf dem Rechner läuft dafür kein Programm der KI.
+   *Im Original öffnen* kopiert die Frage und öffnet die Webseite des Anbieters. Die Antwort von dort lässt sich
+   einfügen, bewerten und von den anderen KIs lesen.
 4. **Lernen:** Jede Bewertung verändert den Kompetenzgraphen. Alte Bewertungen verblassen (Halbwertszeit 90 Tage), nach
    einem Modellwechsel zählt frühere Erfahrung nur noch zu 30 %. Wer oft nichts zu ergänzen hat, wird seltener gefragt.
+   Passende Antworten aus früheren Gesprächen, die du als hilfreich bewertet hast, gehen an die KIs mit (abschaltbar).
    Die Modelle selbst werden dabei nicht verändert.
 
 ## Gemeinsame Erfahrung
@@ -42,11 +51,15 @@ Der Anfang angehängter Dokumente geht schon bei der Meldung an alle verbundenen
 antworten. Das gilt auch für spätere Fragen im selben Gespräch. Fotos werden vorher verkleinert und verlieren dabei
 Angaben wie den Aufnahmeort.
 
+Mit *Aus Früherem lernen* gehen bis zu zwei passende, als hilfreich bewertete Antworten samt der damaligen Frage auch an
+die anderen KIs. Wer das nicht möchte, nimmt das Häkchen vor dem Fragen heraus.
+
 ## Dateien
 - `modelle.json`: Modelle und Preise. Preise ändern sich, bitte gelegentlich prüfen.
 - `kollektiv/kompetenz.py`: Lernregeln. Die Stellschrauben stehen ganz oben.
 - `kollektiv/gemeinschaft.py`: Erfahrung anderer prüfen, zusammenfassen, Personen ausschließen
 - `kollektiv/koordinator.py`: Ablauf einer Runde
+- `kollektiv/dateien.py`: baut Excel, Word und PDF aus dem Text einer KI
 - `kollektiv/anbieter.py`: Verbindung zu den Anbietern
 - `daten/erfahrung.db`: Fragen, Antworten, Bewertungen und Messwerte (Tabelle `messungen`: Tokens, Zeit und Kosten
   jedes Aufrufs, auch der Meldungen), nur auf diesem Rechner

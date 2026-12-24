@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import uuid
+import webbrowser
 from pathlib import Path
 
 import keyring
@@ -16,8 +17,9 @@ import webview
 
 from kollektiv.anhang import MAX_BYTES, einlesen
 from kollektiv.anbieter import DemoProvider, explain, make_provider
+from kollektiv.dateien import clean_name
 from kollektiv.gemeinschaft import Gemeinschaft
-from kollektiv.koordinator import Coordinator
+from kollektiv.koordinator import TIEFE, Coordinator
 from kollektiv.speicher import Store
 
 try:  # Optionale Erweiterung, die nur auf dem eigenen Rechner liegt. Ohne sie laufen alle KIs über API-Schlüssel.
@@ -29,7 +31,8 @@ BASE = Path(__file__).resolve().parent
 DIENST = "KI-Kollektiv"
 EINSTELLUNGEN = BASE / "daten" / "einstellungen.json"
 MAX_ANHAENGE = 5
-MODI = {"empfehlung", "sparsam", "team", "alle"}
+MODI = {"empfehlung", "sparsam", "team", "gemeinsam", "alle"}
+ORIGINAL = {"claude": "https://claude.ai/new", "chatgpt": "https://chatgpt.com/", "deepseek": "https://chat.deepseek.com/"}
 
 
 class Api:
@@ -117,18 +120,38 @@ class Api:
         self._anhaenge.pop(nr, None)
         return {}
 
-    def fragen(self, frage, modus):
+    def fragen(self, frage, modus, tiefe="normal", frueher=True):
         frage = str(frage).strip()
-        if not frage or modus not in MODI:
+        if not frage or modus not in MODI or tiefe not in TIEFE:
             return {"fehler": "Bitte gib eine Frage ein."}
         anhaenge = list(self._anhaenge.values())
-        r = self._run(self._co.ask, frage, modus, anhaenge)
+        r = self._run(self._co.ask, frage, modus, anhaenge, tiefe, bool(frueher))
         if "fehler" not in r:
             self._anhaenge.clear()
         return r
 
     def einzeln(self, ki):
         return self._run(self._co.ask_one, ki)
+
+    def zusammen(self):
+        return self._run(self._co.exchange)
+
+    # ---------- Im Original ----------
+    def original(self, ki):
+        """Text zum Kopieren. Er steht nie in der Adresse, sonst läge er im Browserverlauf."""
+        return self._co.original_text(ki)
+
+    def original_oeffnen(self, ki):
+        webbrowser.open(ORIGINAL[ki])
+        return {}
+
+    def einfuegen(self, ki, text):
+        text = str(text).strip()
+        if self._busy.locked():
+            return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
+        if ki not in ORIGINAL or not text or len(text) > 200_000 or not self._co.rounds:
+            return {"fehler": "Bitte füge die Antwort in das Feld ein."}
+        return {"id": self._co.add_original(ki, text), "anzahl": len(self._co.rounds[-1]["beitraege"])}
 
     def stoppen(self):
         self._co.stop.set()
@@ -155,14 +178,25 @@ class Api:
 
     def bild_speichern(self, name):
         p = self._bildpfad(name)
-        ziel = webview.windows[0].create_file_dialog(webview.FileDialog.SAVE, save_filename=f"KI-Kollektiv{p.suffix}")
+        return self._speichern(p, f"KI-Kollektiv{p.suffix}")
+
+    def datei_speichern(self, nr, name):
+        if not isinstance(nr, str) or not re.fullmatch(r"[0-9a-f]{32}\.[a-z]{2,4}", nr):
+            raise ValueError("Unbekannte Datei.")
+        name = clean_name(str(name))
+        if not name or name.rsplit(".", 1)[1] != nr.rsplit(".", 1)[1]:
+            raise ValueError("Unbekannte Datei.")
+        return self._speichern(self._co.ablage / nr, name)
+
+    def _speichern(self, p, name):
+        ziel = webview.windows[0].create_file_dialog(webview.FileDialog.SAVE, save_filename=name)
         if not ziel:
             return {}
         try:
             shutil.copyfile(p, ziel if isinstance(ziel, str) else ziel[0])
             return {"ok": "Gespeichert"}
         except OSError:
-            return {"fehler": "Das Bild konnte nicht gespeichert werden."}
+            return {"fehler": "Das Speichern hat nicht geklappt."}
 
     def graph(self):
         return self._co.store.graph()
