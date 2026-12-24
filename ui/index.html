@@ -15,15 +15,18 @@
   <button id="b-gem">Gemeinschaft</button>
   <button id="b-verbrauch">Verbrauch</button>
   <button id="b-neu">Neues Gespräch</button>
+  <button id="b-ueber" type="button" title="Was das Kollektiv über dich weiß">Über mich</button><button id="b-ich">Profil</button>
   <button id="b-einst">Einstellungen</button>
 </header>
 <p id="demo" hidden>Demo ohne echte KI, Kosten und Tokens sind Beispielwerte. Richte in den Einstellungen mindestens einen Zugang ein.</p>
+<p id="hinweis" class="fehler" role="alert"></p>
 <div id="koepfe" class="spalten"></div>
 <main id="verlauf"><p id="leer">Stell eine Frage. Alle drei melden sich kurz, und nur wer etwas beizutragen hat, arbeitet.</p></main>
 <form id="eingabe">
   <div id="anhaenge" role="status"></div>
-  <input id="datei" type="file" multiple hidden accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.css,.js,.py,.log,.xml">
-  <button id="b-datei" type="button" title="Foto, PDF, Word oder Textdatei anhängen. Du kannst Dateien auch ins Fenster ziehen oder Bilder mit Strg+V einfügen.">Anhängen</button>
+  <input id="datei" type="file" multiple hidden accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.json,.html,.css,.js,.py,.log,.xml">
+  <button id="b-datei" type="button" title="Foto, PDF, Word, Excel oder Textdatei anhängen. Du kannst Dateien auch ins Fenster ziehen oder Bilder mit Strg+V einfügen.">Anhängen</button>
+  <button id="b-ordner" type="button" title="Gib einen Ordner frei. Die KIs dürfen Dateien darin lesen und Änderungen vorschlagen. Geändert wird erst, wenn du zustimmst. Dazu entsteht im Ordner ein Wissensgraph, damit die KIs weniger lesen müssen.">Ordner</button>
   <textarea id="frage" rows="2" placeholder="Frage an das Kollektiv" aria-label="Frage"></textarea>
   <fieldset>
     <legend>Wer arbeitet?</legend>
@@ -39,6 +42,27 @@
   <button id="senden" class="haupt">Fragen</button>
   <button id="stopp" type="button" hidden>Stopp</button>
 </form>
+<dialog id="d-ich">
+  <form method="dialog">
+    <h2 id="ich-titel">Dein Profil</h2>
+    <p>Dein Profil liegt nur auf diesem Rechner. Dein Name wird nie verschickt. Verlauf, Bewertungen und Bilder liegen getrennt vom Projektordner, damit sie beim Weitergeben oder Hochladen des Projekts nicht dabei sind.</p>
+    <div class="feld"><label for="ich-name">Name</label><input id="ich-name" type="text" maxlength="40" autocomplete="off" placeholder="Wie möchtest du heißen?"></div>
+    <label class="schalter"><input id="ich-warnen" type="checkbox">Vor dem Senden warnen, wenn etwas nach persönlichen Angaben aussieht</label>
+    <label class="schalter"><input id="ich-teilen" type="checkbox">Ich möchte meine Bewertungen als Datei teilen können</label>
+    <p class="meldung">Damit die KIs antworten können, gehen an die verbundenen Anbieter: deine Frage, Anhänge, das laufende Gespräch, bisherige Themen und Bewertungsquoten und mit „Aus Früherem lernen“ auch passende frühere Antworten. Gespeichert ist dein Profil hier: <span id="ich-ordner"></span></p>
+    <p id="ich-fehler" class="fehler"></p>
+    <menu><button id="ich-oeffnen" type="button">Ordner öffnen</button><button value="zu">Abbrechen</button><button id="ich-speichern" class="haupt" type="button">Speichern</button></menu>
+  </form>
+</dialog>
+<dialog id="d-warnung">
+  <form method="dialog">
+    <h2>Persönliche Angaben mitschicken?</h2>
+    <p>Das sieht nach persönlichen Angaben aus:</p>
+    <ul id="funde"></ul>
+    <p id="warn-wer"></p>
+    <menu><button id="warn-trotzdem" value="ja">Trotzdem senden</button><button class="haupt" value="nein" autofocus>Zurück zur Frage</button></menu>
+  </form>
+</dialog>
 <dialog id="d-einst">
   <form method="dialog">
     <h2>Zugänge</h2>
@@ -55,6 +79,30 @@
     <div id="profil"></div>
     <p class="meldung">Dicke der Linie: Zahl deiner Bewertungen. Kräftige Farbe: oft hilfreich, blass: selten. Gestrichelt: noch nicht bewertet.</p>
     <menu><button class="haupt" value="zu">Schließen</button></menu>
+  </form>
+</dialog>
+<dialog id="d-ueber">
+  <form method="dialog">
+    <h2>Was das Kollektiv über dich weiß</h2>
+    <p>Der Graph startet mit allen Themen, zu denen du schon gefragt hast. Sagst du in einer Frage etwas über dich, kommt es dazu. Was lange nicht vorkam, verblasst, und Neues löst Altes ab.</p>
+    <div id="ueber"></div>
+    <label for="ueber-text">Selbst etwas eintragen</label>
+    <div class="zeile"><input id="ueber-text" type="text" maxlength="200" autocomplete="off" placeholder="Zum Beispiel: Ich mag kurze Antworten"><button id="ueber-dazu" type="button">Eintragen</button></div>
+    <label class="schalter"><input id="ueber-an" type="checkbox">Wissen über mich sammeln und nutzen</label>
+    <p class="meldung">Gespeichert wird nur in deinem Profil auf diesem Rechner. Bei einer Frage gehen passende und einige aktuelle Angaben an die KIs, die antworten. Besprochene Themen gehen nur mit, wenn sie zur Frage passen. Ohne Haken bei „Aus Früherem lernen“ bleibt der Graph bei dieser Frage außen vor.</p>
+    <p id="ueber-meldung" class="fehler" role="status"></p>
+    <menu><button id="ueber-leeren" type="button">Alles vergessen</button><button class="haupt" value="zu">Schließen</button></menu>
+  </form>
+</dialog>
+<dialog id="d-wissen">
+  <form method="dialog">
+    <h2>Wissen über diesen Ordner</h2>
+    <p>Alle KIs nutzen diesen Graphen gemeinsam und müssen deshalb weniger lesen. Er liegt im Ordner selbst. Klick auf einen Knoten, um nur seine Verbindungen zu sehen.</p>
+    <div id="wissen"></div>
+    <label class="schalter"><input id="wissen-sammeln" type="checkbox">Neues Wissen automatisch sammeln</label>
+    <p class="meldung">Beim Zusammenführen gehen auch die dazugeholten Verbindungen bei passenden Fragen an die KIs. Ein gespeicherter Graph enthält Dateinamen und Zusammenhänge. Sieh ihn dir an, bevor du ihn weitergibst.</p>
+    <p id="wissen-meldung" role="status"></p>
+    <menu><button id="wissen-dazu" type="button">Graphen zusammenführen</button><button id="wissen-zurueck" type="button">Rückgängig</button><button id="wissen-kopie" type="button">Als Datei speichern</button><button class="haupt" value="zu">Schließen</button></menu>
   </form>
 </dialog>
 <dialog id="d-gem">

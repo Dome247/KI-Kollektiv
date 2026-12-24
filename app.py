@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import os
 import queue
 import re
 import shutil
@@ -17,9 +18,12 @@ import webview
 
 from kollektiv.anhang import MAX_BYTES, einlesen
 from kollektiv.anbieter import DemoProvider, explain, make_provider
+from kollektiv import profil
+from kollektiv.arbeitsordner import Arbeitsordner
 from kollektiv.dateien import clean_name
 from kollektiv.gemeinschaft import Gemeinschaft
 from kollektiv.koordinator import TIEFE, Coordinator
+from kollektiv.person import Person
 from kollektiv.speicher import Store
 
 try:  # Optionale Erweiterung, die nur auf dem eigenen Rechner liegt. Ohne sie laufen alle KIs über API-Schlüssel.
@@ -29,7 +33,6 @@ except ModuleNotFoundError:
 
 BASE = Path(__file__).resolve().parent
 DIENST = "KI-Kollektiv"
-EINSTELLUNGEN = BASE / "daten" / "einstellungen.json"
 MAX_ANHAENGE = 5
 MODI = {"empfehlung", "sparsam", "team", "gemeinsam", "alle"}
 ORIGINAL = {"claude": "https://claude.ai/new", "chatgpt": "https://chatgpt.com/", "deepseek": "https://chat.deepseek.com/"}
@@ -42,9 +45,15 @@ class Api:
         self._config = {k: v for k, v in json.loads((BASE / "modelle.json").read_text("utf-8")).items()
                         if not k.startswith("_")}
         self._force_demo = demo
+        if demo:  # Die erzwungene Demo fasst echte Daten nicht an.
+            self._demo_tmp = tempfile.TemporaryDirectory(prefix="ki-kollektiv-demo-", ignore_cleanup_errors=True)
+            self._ordner, self._hinweis = Path(self._demo_tmp.name), ""
+        else:
+            self._ordner, self._hinweis = profil.open_folder(BASE / "daten", profil.ORDNER)
+        self._profil = profil.load(self._ordner)
         self._events = queue.Queue()
         self._busy = threading.Lock()
-        self._anhaenge, self._tmp = {}, None
+        self._anhaenge, self._tmp, self._arbeit = {}, None, None
         self._build()
 
     def _keys(self):
@@ -55,7 +64,7 @@ class Api:
     def _abos(self):
         """KIs, die über ein Abo statt über einen Schlüssel laufen."""
         try:
-            abos = json.loads(EINSTELLUNGEN.read_text("utf-8")).get("abo", [])
+            abos = json.loads((self._ordner / "einstellungen.json").read_text("utf-8")).get("abo", [])
         except (OSError, ValueError, AttributeError):
             return []
         return [] if self._force_demo else [k for k in WERKZEUG if k in abos]
@@ -66,14 +75,16 @@ class Api:
         if self._demo:
             providers, store = {k: DemoProvider(k, c) for k, c in self._config.items()}, Store(":memory:")
         else:
-            (BASE / "daten").mkdir(exist_ok=True)
-            providers = {k: make_abo(k, c, BASE / "daten" / "leer") if k in abos else make_provider(k, c, keys[k])
+            providers = {k: make_abo(k, c, self._ordner / "leer") if k in abos else make_provider(k, c, keys[k])
                          for k, c in self._config.items() if k in abos or k in keys}
-            store = Store(BASE / "daten" / "erfahrung.db")
+            store = Store(self._ordner / "erfahrung.db")
         self._active = list(providers)
-        self._gem = Gemeinschaft(BASE / "gemeinschaft", BASE / "daten", self._config)
+        self._gem = Gemeinschaft(BASE / "gemeinschaft", self._ordner, self._config)
         self._co = Coordinator(providers, self._config, store, self._events.put, self._gem,
-                               None if self._demo else BASE / "daten" / "bilder")
+                               None if self._demo else self._ordner / "bilder")
+        self._co.ordner = self._arbeit
+        self._co.person = Person(None if self._demo else self._ordner / "ich.json")
+        self._co.person.themen(store.topic_history())
 
     def _run(self, fn, *args):
         if not self._busy.acquire(blocking=False):
@@ -91,8 +102,22 @@ class Api:
 
     def status(self):
         return {"demo": self._demo, "aktiv": self._active, "abo": self._abos(), "schluessel": list(self._keys()),
+                "profil": {**self._profil, "ordner": str(self._ordner), "hinweis": self._hinweis, "fest_demo": self._force_demo},
+                "ordner": self._arbeit.pfad.name if self._arbeit else None,
                 "werkzeug": {k: w["name"] for k, w in WERKZEUG.items()},
                 "kis": {k: {"name": c["name"], "modell": c["antwort"]["modell"]} for k, c in self._config.items()}}
+
+    # ---------- Profil ----------
+    def profil_speichern(self, name, warnen, teilen):
+        try:
+            self._profil = profil.save(self._ordner, name, warnen, teilen)
+            return {}
+        except OSError:
+            return {"fehler": "Das Profil konnte nicht gespeichert werden."}
+
+    def ordner_oeffnen(self):
+        os.startfile(self._ordner)
+        return {}
 
     def verbrauch(self):
         return {**self._co.store.usage(self._config), "preise": {k: c["antwort"] for k, c in self._config.items()}}
@@ -116,15 +141,120 @@ class Api:
         self._anhaenge[nr] = a
         return {"id": nr, "name": a.name, "info": a.beschreibung}
 
+    # ---------- Arbeitsordner ----------
+    def ordner_waehlen(self):
+        """Gilt nur, solange die App läuft, damit kein Ordner unbemerkt freigegeben bleibt."""
+        wahl = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+        return self._freigeben(wahl if isinstance(wahl, str) else wahl[0]) if wahl else {}
+
+    def _freigeben(self, pfad):
+        if self._busy.locked():
+            return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
+        try:
+            arbeit = Arbeitsordner(pfad, self._ordner / "sicherungen", [self._ordner])
+            anzahl = len(arbeit.liste())
+        except ValueError as e:
+            return {"fehler": str(e)}
+        except OSError:
+            return {"fehler": "Der Ordner konnte nicht gelesen werden."}
+        self._arbeit = self._co.ordner = arbeit
+        return {"name": arbeit.pfad.name, "anzahl": anzahl, "wissen": len(arbeit.wissen.g["fakten"]), "hinweis": arbeit.wissen.hinweis}
+
+    # ---------- Wissensgraph des Ordners ----------
+    def wissen(self):
+        return self._arbeit.wissen.ansicht() if self._arbeit else None
+
+    def _wissen_aendern(self, was, *args):
+        if not self._arbeit:
+            return {"fehler": "Es ist kein Ordner geöffnet."}
+        if self._busy.locked():
+            return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
+        try:
+            return {"wert": getattr(self._arbeit.wissen, was)(*args)}
+        except ValueError as e:
+            return {"fehler": str(e)}
+        except OSError:
+            return {"fehler": "Die Datei konnte nicht gelesen werden."}
+
+    def wissen_zusammen(self):
+        wahl = webview.windows[0].create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
+                                                     file_types=("Wissensgraph (*.json)",))
+        return self._wissen_aendern("zusammen", list(wahl)) if wahl else {}
+
+    def wissen_zurueck(self):
+        return self._wissen_aendern("zurueck")
+
+    def wissen_entfernen(self, von, art, nach):
+        return self._wissen_aendern("entferne", von, art, nach)
+
+    def wissen_sammeln(self, an):
+        return self._wissen_aendern("sammeln", an)
+
+    def wissen_speichern(self):
+        """Kopie zum Weitergeben. Hochgeladen wird nichts."""
+        if not self._arbeit:
+            return {"fehler": "Es ist kein Ordner geöffnet."}
+        ziel = webview.windows[0].create_file_dialog(webview.FileDialog.SAVE, save_filename=f"Wissen {self._arbeit.pfad.name}.json")
+        if not ziel:
+            return {}
+        ziel = ziel if isinstance(ziel, str) else ziel[0]
+        if profil.in_project(ziel, BASE):
+            return {"fehler": "Dieser Ordner könnte veröffentlicht werden. Bitte wähle einen anderen."}
+        try:
+            Path(ziel).write_text(self._arbeit.wissen.als_text(), "utf-8")
+            return {"ok": "Gespeichert. Hochgeladen wurde nichts."}
+        except OSError:
+            return {"fehler": "Das Speichern hat nicht geklappt."}
+
+    # ---------- Wissen über den Menschen ----------
+    def ich(self):
+        return {**self._co.person.ansicht(), "name": self._profil["name"] or "Du"}
+
+    def ich_aendern(self, was, *args):
+        if was not in ("eintragen", "bestaetige", "entferne", "schalte", "leeren"):
+            return {"fehler": "Das geht nicht."}
+        if self._busy.locked():
+            return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
+        try:
+            getattr(self._co.person, was)(*args)
+            if was == "schalte" and args[0]:
+                self._co.person.themen(self._co.store.topic_history())
+            return {}
+        except ValueError as e:
+            return {"fehler": str(e)}
+
+    def ordner_schliessen(self):
+        self._arbeit = self._co.ordner = None
+        return {}
+
+    def aenderung(self, nr, an):
+        ordner = next((o for r in self._co.rounds if (o := r["ordner"]) and nr in o.aenderungen), None)
+        try:
+            if not ordner:
+                raise ValueError("Diese Änderung ist nicht mehr verfügbar.")
+            ordner.setze(nr, bool(an))
+            return {}
+        except ValueError as e:
+            return {"fehler": str(e)}
+        except OSError:
+            return {"fehler": "Die Datei konnte nicht geschrieben werden. Vielleicht ist sie noch geöffnet."}
+
     def entfernen(self, nr):
         self._anhaenge.pop(nr, None)
         return {}
 
-    def fragen(self, frage, modus, tiefe="normal", frueher=True):
+    def fragen(self, frage, modus, tiefe="normal", frueher=True, bestaetigt=False):
         frage = str(frage).strip()
         if not frage or modus not in MODI or tiefe not in TIEFE:
             return {"fehler": "Bitte gib eine Frage ein."}
         anhaenge = list(self._anhaenge.values())
+        if self._profil["warnen"] and not bestaetigt:
+            funde = [f"{was} ({wo})" for wo, text in [("in deiner Frage", frage), *((f"in {a.name}", a.text) for a in anhaenge)]
+                     for was in profil.sensitive(text)]
+            if funde:
+                return {"warnung": funde}
+        if self._arbeit:
+            self._arbeit.warnen = self._profil["warnen"]
         r = self._run(self._co.ask, frage, modus, anhaenge, tiefe, bool(frueher))
         if "fehler" not in r:
             self._anhaenge.clear()
@@ -192,8 +322,11 @@ class Api:
         ziel = webview.windows[0].create_file_dialog(webview.FileDialog.SAVE, save_filename=name)
         if not ziel:
             return {}
+        ziel = ziel if isinstance(ziel, str) else ziel[0]
+        if profil.in_project(ziel, BASE):
+            return {"fehler": "Dieser Ordner könnte veröffentlicht werden. Bitte wähle einen anderen."}
         try:
-            shutil.copyfile(p, ziel if isinstance(ziel, str) else ziel[0])
+            shutil.copyfile(p, ziel)
             return {"ok": "Gespeichert"}
         except OSError:
             return {"fehler": "Das Speichern hat nicht geklappt."}
@@ -209,6 +342,8 @@ class Api:
 
     def teilen(self):
         """Speichert die eigene Datei auf diesem Rechner. Hochgeladen wird nichts."""
+        if not self._profil["teilen"]:
+            return {"fehler": "Teilen ist in deinem Profil ausgeschaltet."}
         paket = None if self._demo else self._gem.paket(self._co.store.contributions())
         if not paket or not paket["werte"]:
             return {"fehler": "Es gibt noch keine eigenen Bewertungen."}
@@ -261,8 +396,7 @@ class Api:
                         keyring.delete_password(DIENST, ki)
                 elif key.strip():
                     keyring.set_password(DIENST, ki, key.strip())
-            EINSTELLUNGEN.parent.mkdir(exist_ok=True)
-            EINSTELLUNGEN.write_text(json.dumps({"abo": [k for k in WERKZEUG if k in abos]}), "utf-8")
+            (self._ordner / "einstellungen.json").write_text(json.dumps({"abo": [k for k in WERKZEUG if k in abos]}), "utf-8")
             self._build()
             return {}
         finally:

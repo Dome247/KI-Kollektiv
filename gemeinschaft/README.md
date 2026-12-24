@@ -3,7 +3,7 @@
 Hier sammeln wir, welche KI bei welchen Aufgaben hilfreich war. Die App bringt diese Daten als Startwissen mit.
 
 ## Mitmachen
-1. In der App **Gemeinschaft** öffnen, die Zahlen ansehen und **Datei speichern** wählen.
+1. Im **Profil** das Teilen erlauben, dann **Gemeinschaft** öffnen, die Zahlen ansehen und **Datei speichern** wählen.
 2. Die Datei unverändert als Pull Request in den Ordner `beitraege` legen. Eine Person hat genau eine Datei.
 
 In der Datei stehen eine zufällige Kennung, der Monat und Zahlen je Modell und Bereich. Fragen, Antworten und Themen

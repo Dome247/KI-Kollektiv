@@ -9,7 +9,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--grund); color: var(--text);
   font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", sans-serif; }
-header { display: flex; align-items: center; gap: 8px; padding: 10px 20px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 20px; }
 h1 { font-size: 17px; font-weight: 600; margin: 0 auto 0 0; }
 h2 { font-size: 18px; margin: 0 0 8px; }
 #summe { color: var(--leise); font-variant-numeric: tabular-nums; margin-right: 8px; }
@@ -56,6 +56,11 @@ body.ziehen #eingabe { outline: 2px dashed var(--wasser); outline-offset: -6px; 
 .original { display: grid; gap: 6px; font-size: 13px; justify-items: start; } .original:empty { display: none; }
 .original button, .datei button { padding: 2px 9px; font-size: 13px; }
 .original textarea { width: 100%; }
+.aenderung { border: 1px solid var(--linie); border-radius: 6px; padding: 8px 10px; }
+.aenderung pre { max-height: 320px; overflow: auto; margin: 6px 0; font: 13px/1.5 Consolas, monospace; }
+.aenderung pre span { display: block; min-height: 1.5em; white-space: pre; } .aenderung .plus { background: color-mix(in oklab, var(--wasser) 18%, transparent); }
+.aenderung .minus { background: color-mix(in oklab, var(--rot) 18%, transparent); } .aenderung .stelle { color: var(--leise); }
+.aenderung button { padding: 2px 9px; font-size: 13px; }
 .inhalt:empty { display: none; }
 .inhalt > * { margin: 0 0 10px; } .inhalt > :last-child { margin-bottom: 0; }
 .inhalt h4 { font-size: 15px; } .inhalt ul, .inhalt ol { padding-left: 20px; }
@@ -64,7 +69,7 @@ code { font: 13px/1.5 Consolas, monospace; background: var(--grund); border-radi
 pre code { padding: 0; }
 .fehler { color: var(--rot); margin: 0; } .fehler:empty { display: none; }
 #eingabe { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--linie); background: var(--flaeche); }
-textarea, input[type=password] { font: inherit; color: inherit; background: var(--grund); border: 1px solid var(--linie);
+textarea, input[type=password], input[type=text] { font: inherit; color: inherit; background: var(--grund); border: 1px solid var(--linie);
   border-radius: 6px; padding: 8px 10px; }
 textarea { flex: 1; min-width: 200px; resize: none; max-height: 200px; field-sizing: content; min-height: 62px; }
 fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 12px; flex-wrap: wrap; }
@@ -79,7 +84,9 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .feld .abo { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
 .feld .abo input { accent-color: var(--wasser); margin: 0 5px 0 0; }
 .feld .abo span { color: var(--leise); }
-menu { display: flex; justify-content: end; gap: 8px; padding: 0; margin: 18px 0 0; }
+.schalter { display: flex; align-items: baseline; margin-bottom: 8px; white-space: normal; }
+#hinweis { padding: 6px 20px; } #ich-ordner { user-select: text; overflow-wrap: anywhere; }
+menu { flex-wrap: wrap; display: flex; justify-content: end; gap: 8px; padding: 0; margin: 18px 0 0; }
 #profil, #verbrauch { overflow-x: auto; }
 #d-profil { width: min(860px, 94vw); }
 #graph { width: 100%; height: auto; display: block; margin: 8px 0 14px; }
@@ -91,6 +98,13 @@ menu { display: flex; justify-content: end; gap: 8px; padding: 0; margin: 18px 0
 #graph g[aria-pressed=true] rect { stroke: var(--wasser); stroke-width: 2; }
 #graph path { fill: none; transition: opacity .15s; }
 #graph .blass { opacity: .12; }
+#d-wissen, #d-ueber { width: min(900px, 94vw); } #wissen, #ueber { overflow-x: auto; } #ueber-meldung:empty { display: none; }
+#ueber td button { padding: 0 7px; font-size: 13px; margin-right: 4px; } #ueber .weg { color: var(--leise); } #d-ueber .zeile { display: flex; gap: 8px; } #d-ueber .zeile input { flex: 1; } #wissen-meldung:empty { display: none; }
+#netz { width: 100%; height: auto; display: block; margin: 8px 0; } #netz line { stroke: var(--linie); stroke-width: 1.5; }
+#netz line.an { stroke: var(--wasser); stroke-width: 2.5; } #netz text { fill: var(--text); font-size: 12px; pointer-events: none; }
+#netz rect { fill: var(--grund); stroke: var(--linie); } #netz .begriff rect { stroke: var(--wasser); } #netz g { cursor: pointer; }
+#netz g[aria-pressed=true] rect { stroke-width: 3; stroke: var(--wasser); } #netz .blass { opacity: .15; }
+#wissen td button { padding: 0 7px; font-size: 13px; } #wissen .weg { color: var(--leise); }
 #d-gem { width: min(760px, 94vw); }
 #gem { overflow-x: auto; }
 #gem h3 { font-size: 15px; margin: 20px 0 4px; }

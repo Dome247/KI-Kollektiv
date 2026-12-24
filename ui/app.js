@@ -47,6 +47,7 @@ function buche(x) { summe += x; $("summe").textContent = dollar(summe); }
 async function lade() {
   status = await pywebview.api.status();
   $("demo").hidden = !status.demo;
+  $("hinweis").textContent = status.profil.hinweis; $("b-ich").textContent = status.profil.name || "Profil";
   $("koepfe").replaceChildren(...KIS.map(k => {
     const an = status.aktiv.includes(k), d = el("div", an ? "" : "aus");
     d.append(el("b", "", status.kis[k].name), el("small", "", !an ? "kein Zugang" : status.demo ? "Demo" : status.kis[k].modell + (status.abo.includes(k) ? ", über Abo" : "")));
@@ -57,7 +58,7 @@ function setzeLauf(an) { laeuft = an; $("senden").hidden = an; $("stopp").hidden
   document.querySelectorAll(".nachfragen, .original button, .zusammen").forEach(b => b.disabled = an); }
 
 // Anhänge: Python liest sie nur ein. Verschickt werden sie erst mit der Frage.
-let anhaenge = [];
+let anhaenge = [], ordner = null;
 const b64 = blob => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = nein; r.readAsDataURL(blob); });
 async function alsBild(datei) {
   // Neu zeichnen verkleinert große Fotos und entfernt versteckte Angaben wie den Aufnahmeort.
@@ -74,7 +75,141 @@ function zeigeAnhaenge(fehler) {
     const s = marke(a), x = el("button", "", "×"); x.type = "button"; x.setAttribute("aria-label", `${a.name} entfernen`);
     x.onclick = async () => { await pywebview.api.entfernen(a.id); anhaenge = anhaenge.filter(y => y !== a); zeigeAnhaenge(); };
     s.append(x); return s;
-  }), ...(fehler ? [el("p", "fehler", fehler)] : []));
+  }), ...(ordner ? [ordnerMarke()] : []), ...(fehler ? [el("p", "fehler", fehler)] : []));
+}
+function ordnerMarke() {
+  const s = marke({ name: `Ordner ${ordner.name}`, info: `${ordner.anzahl} Dateien, KIs dürfen lesen` }), x = el("button", "", "×"); x.type = "button";
+  x.setAttribute("aria-label", "Ordner schließen"); w = el("button", "", `Wissen (${ordner.wissen})`);
+  w.type = "button"; w.id = "b-wissen"; w.title = "Wissensgraph dieses Ordners ansehen und zusammenführen"; w.onclick = oeffneWissen;
+  x.onclick = async () => { await pywebview.api.ordner_schliessen(); ordner = null; zeigeAnhaenge(); };
+  s.append(w, x); return s;
+}
+// ---------- Wissensgraph des Ordners ----------
+function zeichneNetz(fakten, waehle, gewaehlt, kraft = {}) {
+  const grad = {}; for (const f of fakten) for (const n of [f.von, f.nach]) grad[n] = (grad[n] || 0) + 1;
+  const namen = Object.keys(grad).sort((a, b) => grad[b] - grad[a]).slice(0, 36), B = 860, H = Math.max(260, Math.min(620, 150 + namen.length * 14));
+  const dateien = new Set(fakten.filter(f => f.dateien).flatMap(f => [f.von, f.nach]).concat(fakten.flatMap(f => f.quellen)));
+  // Einfache Kräfte: Verbundenes zieht sich an, alles andere stößt sich ab. Start im Kreis, daher immer gleich.
+  const k = namen.map((n, i) => ({ n, x: B / 2 + Math.cos(i * 2.4) * (40 + i * 9), y: H / 2 + Math.sin(i * 2.4) * (20 + i * 6), t: kurz(n.split("/").pop(), 24) }));
+  for (const p of k) p.b = 16 + p.t.length * 6.6;
+  const nach = Object.fromEntries(k.map(p => [p.n, p])), kanten = fakten.filter(f => nach[f.von] && nach[f.nach]);
+  for (let r = 0; r < 260; r++) {
+    const s = 1 - r / 260;
+    for (const a of k) for (const b of k) if (a !== b) {
+      const dx = a.x - b.x || .1, dy = a.y - b.y || .1, d = Math.hypot(dx, dy * 2);
+      const f = Math.min(12, 9000 / (d * d)) * s; a.x += dx / d * f; a.y += dy / d * f * 1.4;
+      if (Math.abs(dx) < (a.b + b.b) / 2 + 6 && Math.abs(dy) < 30) a.y += Math.sign(dy) * 2;
+    }
+    for (const f of kanten) { const a = nach[f.von], b = nach[f.nach], dx = b.x - a.x, dy = b.y - a.y, z = .02 * s; a.x += dx * z; b.x -= dx * z; a.y += dy * z; b.y -= dy * z; }
+    if (r > 130) for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) {  // Überlappungen auflösen, der wichtigste Knoten bleibt stehen
+      const a = k[i], b = k[j], dx = b.x - a.x, dy = b.y - a.y, ux = (a.b + b.b) / 2 + 10 - Math.abs(dx), uy = 34 - Math.abs(dy);
+      if (ux > 0 && uy > 0) { const t = i ? .5 : 1; if (ux < uy) { const v = ux * (dx < 0 ? -1 : 1); b.x += v * t; a.x -= v * (1 - t); } else { const v = uy * (dy < 0 ? -1 : 1); b.y += v * t; a.y -= v * (1 - t); } }
+    }
+    for (const p of k) { p.x = Math.max(p.b / 2 + 2, Math.min(B - p.b / 2 - 2, p.x)); p.y = Math.max(15, Math.min(H - 15, p.y)); }
+  }
+  const oben = Math.min(...k.map(p => p.y)) - 18, unten = Math.max(...k.map(p => p.y)) + 18;
+  const bild = svg("svg", { id: "netz", viewBox: `0 ${oben} ${B} ${unten - oben}`, role: "group", "aria-label": "Wissensgraph" }), nah = new Set([gewaehlt]);
+  for (const f of kanten) if (f.von === gewaehlt || f.nach === gewaehlt) { nah.add(f.von); nah.add(f.nach); }
+  for (const f of kanten) {
+    const a = nach[f.von], b = nach[f.nach], an = f.von === gewaehlt || f.nach === gewaehlt;
+    const l = svg("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: !gewaehlt ? "" : an ? "an" : "blass" }); l.append(svg("title", {}, `${f.von} ${f.art} ${f.nach}`)); bild.append(l);
+  }
+  for (const p of k) {
+    const g = svg("g", { tabindex: 0, role: "button", "aria-pressed": String(p.n === gewaehlt), "aria-label": p.n, class: (dateien.has(p.n) ? "" : "begriff") + (gewaehlt && !nah.has(p.n) ? " blass" : "") });
+    if (p.n in kraft && !gewaehlt) g.setAttribute("opacity", Math.max(.35, kraft[p.n]));
+    g.append(svg("rect", { x: p.x - p.b / 2, y: p.y - 12, width: p.b, height: 24, rx: dateien.has(p.n) ? 4 : 12 }), svg("text", { x: p.x, y: p.y + 4, "text-anchor": "middle" }, p.t), svg("title", {}, p.n));
+    g.onclick = () => waehle(p.n === gewaehlt ? null : p.n);
+    g.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); g.onclick(); } };
+    bild.append(g);
+  }
+  return [bild, Object.keys(grad).length - namen.length];
+}
+async function zeigeWissen(gewaehlt = null) {
+  const w = await pywebview.api.wissen(); if (!w) return;
+  if (ordner) { ordner.wissen = w.fakten.length; $("b-wissen").textContent = `Wissen (${ordner.wissen})`; }
+  $("wissen-sammeln").checked = w.sammeln; $("wissen-zurueck").hidden = !w.zurueck;
+  if (w.hinweis) { $("wissen-meldung").className = "fehler"; $("wissen-meldung").textContent = w.hinweis; }
+  if (!w.fakten.length) { $("wissen").replaceChildren(el("p", "", "Noch leer. Stell eine Frage zu den Dateien, dann merken sich die KIs die Zusammenhänge.")); return; }
+  const [bild, mehr] = zeichneNetz(w.fakten, zeigeWissen, gewaehlt);
+  const liste = w.fakten.filter(f => !gewaehlt || f.von === gewaehlt || f.nach === gewaehlt).sort((a, b) => a.dateien - b.dateien), sicht = liste.slice(0, 150);
+  const t = tabelle(["Verbindung", "Quelle", "Von", ""], sicht.map(f => [`${f.von} ${f.art} ${f.nach}`, f.quellen.join(", ") + (f.veraltet ? " (seither geändert)" : ""), f.ki.join(", "), ""]));
+  sicht.forEach((f, i) => {
+    const z = t.rows[i + 1], b = el("button", "", "×"); if (f.veraltet) z.className = "weg";
+    if (f.dateien) return;  // findet die App beim nächsten Öffnen ohnehin wieder
+    b.type = "button"; b.setAttribute("aria-label", `Entfernen: ${f.von} ${f.art} ${f.nach}`);
+    b.onclick = async () => { await pywebview.api.wissen_entfernen(f.von, f.art, f.nach); zeigeWissen(gewaehlt); };
+    z.lastElementChild.append(b);
+  });
+  $("wissen").replaceChildren(...(w.dabei.length ? [el("p", "", `Zusammengeführt mit: ${w.dabei.join(", ")}`)] : []), bild,
+    el("p", "meldung", "Eckig: Dateien. Rund: Begriffe." + (mehr > 0 ? ` ${mehr} weitere Knoten stehen nur in der Liste.` : "")), t,
+    ...(liste.length > sicht.length ? [el("p", "meldung", `Und ${liste.length - sicht.length} weitere Verbindungen.`)] : []));
+}
+// ---------- Wissen über den Menschen ----------
+const vorTagen = t => t === 0 ? "heute" : t === 1 ? "gestern" : `vor ${t} Tagen`;
+async function zeigeUeber(gewaehlt = null) {
+  const w = await pywebview.api.ich(), name = t => t === "Mensch" ? w.name : t, satz = f => `${f.von === "Mensch" && w.name === "Du" ? "Du:" : name(f.von)} ${f.art} ${f.nach}`;
+  $("ueber-an").checked = w.an; $("ueber-leeren").hidden = !w.fakten.length; if (w.hinweis) $("ueber-meldung").textContent = w.hinweis;
+  if (!w.fakten.length) { $("ueber").replaceChildren(el("p", "", "Noch leer. Stell eine Frage oder trag selbst etwas ein.")); return; }
+  // Themen hängen im Bild an ihrem Bereich, damit es übersichtlich bleibt.
+  const kanten = new Map(), kraft = {}, dazu = (von, art, nach) => kanten.set(`${von}|${nach}`, { von, art, nach, quellen: [], dateien: false });
+  for (const f of w.fakten) if (f.stand !== "vorbei") {
+    if (f.thema && f.bereich && f.bereich !== f.nach) { dazu(w.name, "fragt zu", f.bereich); dazu(f.bereich, "Thema", f.nach); kraft[f.bereich] = Math.max(kraft[f.bereich] || 0, f.staerke); }
+    else dazu(name(f.von), f.art, f.nach);
+    kraft[f.nach] = Math.max(kraft[f.nach] || 0, f.staerke);
+  }
+  const teile = [];
+  if (kanten.size) {
+    const [bild, mehr] = zeichneNetz([...kanten.values()], zeigeUeber, gewaehlt, kraft);
+    teile.push(bild, el("p", "meldung", "Je blasser, desto länger nicht erwähnt." + (mehr > 0 ? ` ${mehr} weitere stehen nur in der Liste.` : "")));
+  }
+  const aktion = async (was, ...a) => { $("ueber-meldung").textContent = (await pywebview.api.ich_aendern(was, ...a)).fehler || ""; await zeigeUeber(gewaehlt); };
+  for (const [stand, titel] of [["aktuell", "Aktuell"], ["verblasst", "Verblasst. Stimmt das noch?"], ["vorbei", "Nicht mehr aktuell, geht nicht an die KIs"]]) {
+    const liste = w.fakten.filter(f => f.stand === stand && (!gewaehlt || [name(f.von), f.nach, f.bereich].includes(gewaehlt))); if (!liste.length) continue;
+    const t = tabelle(["Angabe", "Zuletzt", "Quelle", ""], liste.slice(0, 150).map(f => [satz(f), `${vorTagen(f.tage)}, ${f.zahl}-mal`, f.quelle, ""]));
+    liste.slice(0, 150).forEach((f, i) => {
+      const z = t.rows[i + 1], text = satz(f), x = el("button", "", "×"); if (stand !== "aktuell") z.className = "weg";
+      if (stand !== "aktuell") { const b = el("button", "", "Stimmt noch"); b.type = "button"; b.setAttribute("aria-label", `Stimmt noch: ${text}`); b.onclick = () => aktion("bestaetige", f.von, f.art, f.nach); z.lastElementChild.append(b); }
+      x.type = "button"; x.setAttribute("aria-label", `Vergessen: ${text}`); x.title = "Vergessen"; x.onclick = () => aktion("entferne", f.von, f.art, f.nach); z.lastElementChild.append(x);
+    });
+    teile.push(el("h3", "", titel), t);
+  }
+  $("ueber").replaceChildren(...teile);
+}
+$("b-ueber").onclick = async () => { $("ueber-meldung").textContent = ""; await zeigeUeber(); $("d-ueber").showModal(); };
+$("ueber-dazu").onclick = async () => {
+  const r = await pywebview.api.ich_aendern("eintragen", $("ueber-text").value); $("ueber-meldung").textContent = r.fehler || "";
+  if (!r.fehler) $("ueber-text").value = ""; await zeigeUeber();
+};
+$("ueber-text").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("ueber-dazu").click(); } };
+$("ueber-an").onchange = async e => { $("ueber-meldung").textContent = (await pywebview.api.ich_aendern("schalte", e.target.checked)).fehler || ""; await zeigeUeber(); };
+let vergiss = 0;  // Zweiter Klick bestätigt
+$("ueber-leeren").onclick = async () => {
+  if (Date.now() - vergiss > 5000) { vergiss = Date.now(); $("ueber-meldung").textContent = "Das lässt sich nicht rückgängig machen. Klick noch einmal, um alles zu vergessen."; return; }
+  vergiss = 0; $("ueber-meldung").textContent = (await pywebview.api.ich_aendern("leeren")).fehler || ""; await zeigeUeber();
+};
+async function oeffneWissen() { $("wissen-meldung").textContent = ""; await zeigeWissen(); $("d-wissen").showModal(); }
+async function wissenAktion(was, fertig, ...args) {
+  const r = await pywebview.api[was](...args);
+  $("wissen-meldung").className = r.fehler ? "fehler" : ""; $("wissen-meldung").textContent = r.fehler || r.ok || ("wert" in r ? fertig(r.wert) : ""); await zeigeWissen();
+}
+$("wissen-dazu").onclick = () => wissenAktion("wissen_zusammen", n => `Zusammengeführt, ${n} neue Verbindungen.`);
+$("wissen-zurueck").onclick = () => wissenAktion("wissen_zurueck", () => "Der Stand vor dem Zusammenführen ist wieder da.");
+$("wissen-kopie").onclick = () => wissenAktion("wissen_speichern", () => "");
+$("wissen-sammeln").onchange = e => wissenAktion("wissen_sammeln", () => "", e.target.checked);
+$("b-ordner").onclick = async () => {
+  if (laeuft) return;
+  const r = await pywebview.api.ordner_waehlen(); if (r.name) ordner = r;
+  if (r.name || r.fehler) zeigeAnhaenge(r.fehler || r.hinweis);
+};
+function aenderungsfeld(a) {
+  const f = el("div", "aenderung"), pre = el("pre"), b = el("button", "", "Übernehmen"), x = el("p", "fehler"), kopf = el("strong", "", `${a.neu ? "Neue Datei" : "Änderung an"} ${a.pfad}`);
+  for (const z of a.zeilen) pre.append(el("span", z[0] === "+" ? "plus" : z[0] === "-" ? "minus" : z.startsWith("@@") ? "stelle" : "", z.startsWith("@@") ? "…" : z));
+  let an = false; b.type = "button"; pre.tabIndex = 0;
+  b.onclick = async () => {
+    const r = await pywebview.api.aenderung(a.id, !an); x.textContent = r.fehler || "";
+    if (!r.fehler) { an = !an; b.textContent = an ? "Rückgängig machen" : "Übernehmen"; kopf.textContent = `${an ? "Übernommen:" : a.neu ? "Neue Datei" : "Änderung an"} ${a.pfad}`; }
+  };
+  f.append(kopf, pre, b, x); return f;
 }
 function marke(a) { const s = el("span", "anhang", a.name); s.append(el("small", "", a.info)); return s; }
 async function haengeAn(dateien) {
@@ -205,18 +340,28 @@ const REAKTION = {
     }
   },
   start: e => {
-    const c = ziel(e), name = status.kis[e.ki].name; c.text = ""; c.inhalt.replaceChildren(); c.fuss.replaceChildren(); c.fehler.textContent = "";
+    const c = ziel(e), name = status.kis[e.ki].name; c.text = ""; c.inhalt.replaceChildren(); c.fuss.replaceChildren(); c.fehler.textContent = ""; c.gelesen?.remove(); delete c.gelesen; c.inhalt.parentElement.querySelectorAll(".gemerkt").forEach(x => x.remove());
     c.titel = { haupt: "Antwort", ergaenzung: "Ergänzung", pruefung: "Nach dem Lesen der anderen", gemeinsam: `Gemeinsames Ergebnis, geschrieben von ${name}` }[e.rolle];
     c.karte.className = c.basis + (["haupt", "gemeinsam"].includes(e.rolle) ? " lead" : "");
     c.rolle.textContent = e.bild ? "Bild entsteht" : e.web ? c.titel + " kommt, mit Internetsuche" : e.rolle === "pruefung" ? "Liest die anderen Beiträge" : c.titel + " kommt";
+  },
+  liest: e => {
+    const c = ziel(e); c.text = ""; c.inhalt.replaceChildren();
+    if (!c.gelesen) { c.gelesen = el("div", "meldung"); c.inhalt.before(c.gelesen); }
+    if (e.dateien.length) c.gelesen.append(el("div", "", `Gelesen: ${e.dateien.join(", ")}`));
+    for (const n of e.nicht) c.gelesen.append(el("div", "", `Nicht gelesen: ${n}`));
   },
   ende: e => {
     const c = ziel(e); if (!e.abo) buche(e.kosten);
     if (e.fehler) { c.rolle.textContent = "Ausgefallen"; c.fehler.textContent = e.fehler; c.karte.className = c.basis + " still"; return; }
     if (e.nichts) { c.rolle.textContent = e.rolle === "pruefung" ? "Hat gelesen, nichts zu berichtigen" : "Hat nichts zu ergänzen"; c.inhalt.replaceChildren(); c.karte.className = c.basis + " still"; }
     else { c.rolle.textContent = c.titel + (e.abgebrochen ? " (abgebrochen)" : ""); c.text = e.text ?? c.text; markdown(c.inhalt, c.text);
-      for (const n of e.bilder || []) c.inhalt.append(bildfeld(n)); for (const d of e.dateien || []) c.inhalt.append(dateifeld(d)); }
+      for (const n of e.bilder || []) c.inhalt.append(bildfeld(n)); for (const d of e.dateien || []) c.inhalt.append(dateifeld(d));
+      for (const a of e.aenderungen || []) c.inhalt.append(aenderungsfeld(a)); }
     if (!["pruefung", "gemeinsam"].includes(e.rolle) && !e.nichts) c.beitrag = true;
+    if (e.gemerkt) { c.inhalt.after(el("div", "meldung gemerkt", `Fürs Kollektiv gemerkt: ${e.gemerkt} ${e.gemerkt === 1 ? "Zusammenhang" : "Zusammenhänge"}`)); if (ordner) { ordner.wissen += e.gemerkt; $("b-wissen").textContent = `Wissen (${ordner.wissen})`; } }
+    const ich = t => t.replace(/^Mensch /, `${status.profil.name || "Du"}: `);
+    for (const [liste, was] of [[e.ich_neu, "Über dich gemerkt"], [e.ich_vorbei, "Gilt nicht mehr"]]) if (liste?.length) c.inhalt.after(el("div", "meldung gemerkt", `${was}: ${liste.map(ich).join(", ")}`));
     c.fuss.replaceChildren(messwerte(e));
     if (e.id) c.fuss.append(bewertung(e.id));
   },
@@ -246,14 +391,39 @@ $("eingabe").onsubmit = async ev => {
   ev.preventDefault();
   const frage = $("frage").value.trim();
   if (!frage || laeuft) return;
-  setzeLauf(true); neueRunde(frage);
-  const r = await pywebview.api.fragen(frage, document.querySelector("[name=modus]:checked").value, $("tiefe").value, $("frueher").checked);
+  // Gesperrt, solange noch offen ist, ob die Frage hinausgeht. Bis dahin verlässt nichts den Rechner.
+  setzeLauf(true);
+  const sende = ok => pywebview.api.fragen(frage, document.querySelector("[name=modus]:checked").value, $("tiefe").value, $("frueher").checked, ok);
+  let r = await sende(false);
+  if (r.warnung) { if (!await darfSenden(r.warnung)) { setzeLauf(false); $("frage").focus(); return; } r = await sende(true); }
+  neueRunde(frage);
   if (r.fehler) { runde.plan.textContent = r.fehler; setzeLauf(false); } else { $("frage").value = ""; anhaenge = []; zeigeAnhaenge(); }
 };
 $("frage").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("eingabe").requestSubmit(); } };
 $("stopp").onclick = () => { $("stopp").disabled = true; pywebview.api.stoppen(); };
 function leeren() { $("verlauf").replaceChildren(Object.assign(el("p", "", "Neues Gespräch. Was möchtest du wissen?"), { id: "leer" })); }
 $("b-neu").onclick = async () => { if (!laeuft && !(await pywebview.api.neu()).fehler) { leeren(); anhaenge = []; zeigeAnhaenge(); } };
+function darfSenden(funde) {
+  $("funde").replaceChildren(...funde.map(f => el("li", "", f)));
+  $("warn-wer").textContent = status.demo ? "In der Demo wird nichts verschickt." : `Beim Senden geht es an: ${status.aktiv.map(k => status.kis[k].name).join(", ")}.`;
+  const d = $("d-warnung"); d.returnValue = ""; d.showModal();
+  return new Promise(ok => d.addEventListener("close", () => ok(d.returnValue === "ja"), { once: true }));
+}
+function zeigeProfil() {
+  const p = status.profil; $("ich-titel").textContent = p.name ? "Dein Profil" : "Willkommen, leg dein Profil an";
+  $("ich-name").value = p.name; $("ich-warnen").checked = p.warnen; $("ich-teilen").checked = p.teilen;
+  $("ich-ordner").textContent = p.ordner; $("ich-fehler").textContent = ""; $("d-ich").showModal(); $("ich-name").focus();
+}
+$("b-ich").onclick = zeigeProfil;
+$("ich-oeffnen").onclick = () => pywebview.api.ordner_oeffnen();
+$("ich-speichern").onclick = async () => {
+  const name = $("ich-name").value.trim();
+  if (!name) { $("ich-fehler").textContent = "Bitte gib einen Namen ein. Ein Spitzname reicht."; return; }
+  const r = await pywebview.api.profil_speichern(name, $("ich-warnen").checked, $("ich-teilen").checked);
+  if (r.fehler) { $("ich-fehler").textContent = r.fehler; return; }
+  $("d-ich").close(); await lade();
+};
+$("ich-name").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("ich-speichern").click(); } };
 const ABOTEXT = { fehlt: "ist noch nicht installiert", abgemeldet: "ist nicht angemeldet", bereit: "ist angemeldet" };
 // Nur sichtbar, wenn die optionale Erweiterung kollektiv/abo.py vorhanden ist.
 function aboZeile(k) {
@@ -372,7 +542,8 @@ async function zeigeGemeinschaft() {
   }
   if (g.fehlerhaft) teile.push(el("p", "fehler", `${g.fehlerhaft} ungültige Dateien wurden übersprungen.`));
   teile.push(el("h3", "", "Deine Datei"));
-  if (g.paket?.werte.length) {
+  if (!status.profil.teilen) teile.push(el("p", "", "Teilen ist ausgeschaltet. Wenn du deine Bewertungen teilen möchtest, schalte es in deinem Profil ein."));
+  else if (g.paket?.werte.length) {
     const b = el("button", "", "Datei speichern"); b.type = "button"; b.onclick = () => gemAktion("teilen");
     teile.push(el("p", "", `Genau das steht darin, dazu deine zufällige Kennung ${g.paket.person.slice(0, 8)}… und der Monat ${g.paket.stand}. Fragen, Antworten und Themen bleiben privat.`),
       tabelle(["Modell und Bereich", "Hilfreich", "Kosten je Antwort"], g.paket.werte.map(w => [`${w.modell}, ${w.bereich}`, `${w.hilfreich} von ${w.bewertet}`, dollar(w.kosten)])), b);
@@ -410,6 +581,6 @@ $("b-verbrauch").onclick = async () => {
   $("verbrauch").replaceChildren(...teile); $("d-verbrauch").showModal();
 };
 let gestartet = false;
-async function start() { if (gestartet) return; gestartet = true; await lade(); $("frage").focus(); takt(); }
+async function start() { if (gestartet) return; gestartet = true; await lade(); $("frage").focus(); takt(); if (!status.profil.name && !status.profil.fest_demo) zeigeProfil(); }
 window.addEventListener("pywebviewready", start);
 if (window.pywebview?.api?.status) start();

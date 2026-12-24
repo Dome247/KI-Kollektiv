@@ -4,7 +4,10 @@ import sqlite3
 import threading
 import time
 from collections import Counter
+from itertools import islice
 from pathlib import Path
+
+from .profil import sensitive
 
 
 class Store:
@@ -82,6 +85,13 @@ class Store:
                 " m.ausgabe FROM beitraege b LEFT JOIN messungen m ON m.beitrag_id=b.id GROUP BY b.id").fetchall()
         return [{**dict(r), "themen": themen.get(r["id"], [])} for r in rows]
 
+    def topic_history(self):
+        """Alle besprochenen Themen: [(thema, bereich, zahl der Fragen, zuerst, zuletzt)]. Ohne Themen zählt der Bereich."""
+        with self._lock:
+            return [tuple(r) for r in self._db.execute(
+                "SELECT COALESCE(t.thema, b.kategorie), b.kategorie, COUNT(DISTINCT b.frage), MIN(b.zeit), MAX(b.zeit)"
+                " FROM beitraege b LEFT JOIN themen t ON t.beitrag_id=b.id GROUP BY LOWER(COALESCE(t.thema, b.kategorie))")]
+
     def helpful(self, frage, themen, ohne=(), anzahl=2):
         """Früher als hilfreich bewertete Antworten, die zur Frage passen: gleiches Thema oder mehrere gleiche Wörter."""
         def words(t):
@@ -99,7 +109,10 @@ class Store:
             punkte = 2 * len(gesucht & zu.get(r["id"], set())) + gleich
             if r["id"] not in ohne and punkte >= 2:
                 treffer.append((punkte, r["id"], dict(r)))
-        return [t[2] for t in sorted(treffer, key=lambda t: t[:2], reverse=True)[:anzahl]]
+        # Persönliches geht nicht ungefragt ein zweites Mal hinaus.
+        sauber = (t[2] for t in sorted(treffer, key=lambda t: t[:2], reverse=True)
+                  if not sensitive(t[2]["frage"] + "\n" + t[2]["antwort"]))
+        return list(islice(sauber, anzahl))
 
     def supplements(self, ki, kategorie):
         with self._lock:

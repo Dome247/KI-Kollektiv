@@ -1,4 +1,9 @@
 __pycache__/
 .venv/
 daten/
+# Persönliches gehört nie ins öffentliche Projekt
+.ki-kollektiv/
+*.db
+profil.json
+einstellungen.json
 .pytest_cache/

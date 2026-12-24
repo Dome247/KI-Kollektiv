@@ -12,6 +12,7 @@ import pypdf
 MAX_BYTES = 15_000_000
 MAX_ZEICHEN = 200_000   # je Datei, etwa 50.000 Tokens
 MAX_SEITEN = 500
+FALSCH = "Dieses Format geht nicht. Möglich sind Fotos, PDF, Word (.docx), Excel (.xlsx) und Textdateien."
 BILDART = {b"\x89PNG\r\n\x1a\n": (".png", "image/png"), b"\xff\xd8\xff": (".jpg", "image/jpeg")}
 WORT = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -65,6 +66,28 @@ def _word(daten):
         raise ValueError("Das Word-Dokument konnte nicht gelesen werden.") from None
 
 
+def _excel(daten):
+    """Alle Blätter als CSV mit Semikolon. Formeln bleiben Formeln."""
+    from openpyxl import load_workbook
+    try:
+        with zipfile.ZipFile(io.BytesIO(daten)) as z:
+            if sum(i.file_size for i in z.infolist()) > 100_000_000:
+                raise ValueError("Die Excel-Datei ist zu groß.")
+        teile, laenge = [], 0
+        for blatt in load_workbook(io.BytesIO(daten), read_only=True).worksheets:
+            teile.append(f"[Blatt {blatt.title}]")
+            for zeile in blatt.iter_rows(values_only=True):
+                teile.append(";".join("" if w is None else str(w) for w in zeile).rstrip(";"))
+                laenge += len(teile[-1]) + 1
+                if laenge > MAX_ZEICHEN:
+                    break
+        return "\n".join(teile)
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("Die Excel-Datei konnte nicht gelesen werden.") from None
+
+
 def einlesen(name, daten, ordner):
     """Wirft ValueError mit einer Meldung, die direkt angezeigt werden kann."""
     name = re.sub(r"[\x00-\x1f\"„“<>\[\]]", "", re.split(r"[\\/]", str(name))[-1])[-80:].strip() or "Datei"
@@ -80,16 +103,17 @@ def einlesen(name, daten, ordner):
     if daten.startswith(b"%PDF"):
         text = _pdf(daten)
     elif daten.startswith(b"PK"):
-        if not name.lower().endswith(".docx"):
-            raise ValueError("Dieses Format geht nicht. Möglich sind Fotos, PDF, Word (.docx) und Textdateien.")
-        text = _word(daten)
+        lesen = {".docx": _word, ".xlsx": _excel}.get(name.lower()[-5:])
+        if not lesen:
+            raise ValueError(FALSCH)
+        text = lesen(daten)
     else:
         try:
             text = daten.decode("utf-16" if daten[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
         except UnicodeDecodeError:
             text = daten.decode("cp1252", "replace")
         if "\0" in text or sum(c < " " and c not in "\t\n\r\f" for c in text[:5000]) > 5:
-            raise ValueError("Dieses Format geht nicht. Möglich sind Fotos, PDF, Word (.docx) und Textdateien.")
+            raise ValueError(FALSCH)
     text = text.strip()
     if not text:
         raise ValueError("Die Datei enthält keinen Text.")
