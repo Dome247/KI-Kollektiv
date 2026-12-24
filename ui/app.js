@@ -50,7 +50,7 @@ async function lade() {
   $("hinweis").textContent = status.profil.hinweis; $("b-ich").textContent = status.profil.name || "Profil";
   $("koepfe").replaceChildren(...KIS.map(k => {
     const an = status.aktiv.includes(k), d = el("div", an ? "" : "aus");
-    d.append(el("b", "", status.kis[k].name), el("small", "", !an ? "kein Zugang" : status.demo ? "Demo" : status.kis[k].modell + (status.abo.includes(k) ? ", über Abo" : "")));
+    d.append(el("b", "", status.kis[k].name), el("small", "", !an ? "kein Zugang" : status.demo ? "Demo" : status.kis[k].modell + (status.abo.includes(k) ? ", über dein Konto" : "")));
     return d;
   }));
 }
@@ -424,32 +424,51 @@ $("ich-speichern").onclick = async () => {
   $("d-ich").close(); await lade();
 };
 $("ich-name").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("ich-speichern").click(); } };
-const ABOTEXT = { fehlt: "ist noch nicht installiert", abgemeldet: "ist nicht angemeldet", bereit: "ist angemeldet" };
 // Nur sichtbar, wenn die optionale Erweiterung kollektiv/abo.py vorhanden ist.
 function aboZeile(k) {
-  const z = el("div", "abo"), l = el("label", "", "Über mein Abo"), c = el("input"), s = el("span", "", "wird geprüft"), b = el("button", "", "Anmelden");
-  c.type = "checkbox"; c.id = "abo-" + k; c.checked = status.abo.includes(k); l.prepend(c); s.id = "abostatus-" + k;
+  const z = el("div", "abo"), s = el("p", "", "Anmeldung wird geprüft"), b = el("button", "", "Mit Konto anmelden"), l = el("label", "", "Über mein Konto nutzen"), c = el("input");
+  c.type = "checkbox"; c.id = "abo-" + k; c.checked = status.abo.includes(k); l.prepend(c); s.id = "abostatus-" + k; s.setAttribute("role", "status");
   b.type = "button"; b.id = "login-" + k; b.disabled = true;
-  b.onclick = async () => { const r = await pywebview.api.anmelden(k); s.textContent = r.fehler || "Melde dich im Browser an und öffne danach die Einstellungen neu."; };
-  z.append(l, s, b); return z;
+  b.onclick = async () => {
+    const neu = b.dataset.da === "1", r = await pywebview.api.anmelden(k);
+    s.textContent = r.fehler || "Melde dich jetzt im Browser an, zum Beispiel mit „Weiter mit Google“." + (neu ? "" : " Diese Anzeige ändert sich dann von selbst.");
+    if (!r.fehler && !neu) warteAufAnmeldung(k);
+  };
+  z.append(s, b, l); return z;
+}
+async function warteAufAnmeldung(k) {
+  for (let i = 0; i < 45; i++) {  // höchstens etwa drei Minuten und nur, solange das Fenster offen ist
+    await new Promise(r => setTimeout(r, 4000));
+    if (!$("d-einst").open || !$("abostatus-" + k)) return;
+    if ((await pywebview.api.abo_status())[k] !== "bereit") continue;
+    if (!$("abo-" + k)) return;
+    $("abo-" + k).checked = true; await zeigeAboStatus(); $("abostatus-" + k).textContent = "Angemeldet. Klick jetzt auf „Speichern“."; return;
+  }
+  if ($("abostatus-" + k)) $("abostatus-" + k).textContent = "Noch nicht angemeldet. Versuch es noch einmal.";
 }
 async function zeigeAboStatus() {
   const st = await pywebview.api.abo_status();
   for (const [k, w] of Object.entries(st)) if ($("abostatus-" + k)) {
-    $("abostatus-" + k).textContent = `${status.werkzeug[k]} ${ABOTEXT[w]}`;
-    $("login-" + k).disabled = w === "fehlt"; $("login-" + k).textContent = w === "bereit" ? "Neu anmelden" : "Anmelden";
-    if (w === "fehlt" && !$("abo-" + k).checked) $("abo-" + k).disabled = true;
+    const b = $("login-" + k), an = $("abo-" + k).checked;
+    $("abostatus-" + k).textContent = w === "bereit" ? (an ? "✓ Mit deinem Konto angemeldet" : "Angemeldet, wird aber noch nicht genutzt") : w === "fehlt" ? `Dafür muss ${status.werkzeug[k]} installiert sein.` : "Nicht angemeldet";
+    b.disabled = w === "fehlt"; b.dataset.da = w === "bereit" ? "1" : ""; b.textContent = w === "bereit" ? "Anderes Konto" : "Mit Konto anmelden";
+    if (w === "fehlt" && !an) $("abo-" + k).disabled = true;
   }
 }
 $("b-einst").onclick = () => {
   $("einst-fehler").textContent = "";
   $("felder").replaceChildren(...KIS.map(k => {
-    const da = status.schluessel.includes(k), f = el("div", "feld"), l = el("label", "", status.kis[k].name), i = el("input");
+    const da = status.schluessel.includes(k), konto = !!status.werkzeug[k], f = el("section", "zugang"), z = el("div", "feld"), l = el("label", "", "API-Schlüssel"), i = el("input");
     i.type = "password"; i.id = "key-" + k; l.htmlFor = i.id; i.autocomplete = "off"; i.placeholder = da ? "gespeichert" : "Schlüssel einfügen";
-    const x = el("button", "", "Entfernen"); x.type = "button"; x.disabled = !da;
+    const x = el("button", "", "Entfernen"); x.type = "button"; x.hidden = !da;
     x.onclick = () => { i.dataset.weg = "1"; i.value = ""; i.placeholder = "wird beim Speichern entfernt"; };
-    f.append(l, i, x);
-    if (status.werkzeug[k]) f.append(aboZeile(k));
+    const h = el("button", "", "Anmelden und Schlüssel holen"); h.type = "button"; h.id = "holen-" + k;
+    h.onclick = async () => { await pywebview.api.schluessel_holen(k); hilfe.textContent = "Melde dich im Browser an, erstelle dort einen Schlüssel, kopier ihn und füg ihn hier ein."; i.focus(); };
+    const hilfe = el("p", "meldung", da ? "✓ Schlüssel gespeichert" : konto ? "" : "Dieser Anbieter gibt anderen Programmen nur über einen Schlüssel Zugang. Das machst du einmal.");
+    z.append(l, i, x);
+    f.append(el("h3", "", status.kis[k].name));
+    if (konto) { const d = el("details"); d.append(el("summary", "", "Stattdessen einen API-Schlüssel nutzen"), h, hilfe, z); d.open = da && !status.abo.includes(k); f.append(aboZeile(k), d); }
+    else f.append(h, hilfe, z);
     return f;
   }));
   $("d-einst").showModal(); zeigeAboStatus();

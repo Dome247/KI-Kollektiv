@@ -81,9 +81,6 @@ label { white-space: nowrap; } input[type=radio] { accent-color: var(--wasser); 
 dialog { color: inherit; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; padding: 22px; width: min(680px, 92vw); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 .feld { display: grid; grid-template-columns: 90px 1fr auto; gap: 10px; align-items: center; margin-bottom: 10px; }
-.feld .abo { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
-.feld .abo input { accent-color: var(--wasser); margin: 0 5px 0 0; }
-.feld .abo span { color: var(--leise); }
 .schalter { display: flex; align-items: baseline; margin-bottom: 8px; white-space: normal; }
 #hinweis { padding: 6px 20px; } #ich-ordner { user-select: text; overflow-wrap: anywhere; }
 menu { flex-wrap: wrap; display: flex; justify-content: end; gap: 8px; padding: 0; margin: 18px 0 0; }
@@ -115,3 +112,5 @@ menu { flex-wrap: wrap; display: flex; justify-content: end; gap: 8px; padding: 
 #verbrauch h3, #details h3 { font-size: 15px; margin: 20px 0 4px; }
 table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--linie); }
 td { font-variant-numeric: tabular-nums; } td small { color: var(--leise); }
+.zugang { border-top: 1px solid var(--linie); padding: 12px 0; } .zugang h3 { margin: 0 0 6px; } .zugang p { margin: 6px 0; } .zugang p:empty { display: none; }
+.zugang .abo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .zugang .abo input { accent-color: var(--wasser); margin: 0 5px 0 0; } .zugang .abo p { flex: 1 1 100%; margin: 0; } .zugang details { margin-top: 10px; } .zugang summary { cursor: pointer; color: var(--leise); } .zugang details[open] summary { margin-bottom: 8px; }

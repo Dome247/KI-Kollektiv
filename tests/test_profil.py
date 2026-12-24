@@ -89,3 +89,15 @@ def test_personal_answers_are_not_reused_later():
     for text in ("Tomaten brauchen Sonne", "Frag Oma: oma@beispiel.de"):
         s.rate(s.add("claude", "Alltag", "haupt", "Tomaten pflanzen Garten", text, 80, 0, 1, ["Garten"]), 1)
     assert [r["antwort"] for r in s.helpful("Tomaten im Garten", ["Garten"])] == ["Tomaten brauchen Sonne"]
+
+
+def test_key_pages_open_only_known_addresses(monkeypatch):
+    import app
+    auf = []
+    monkeypatch.setattr(app.webbrowser, "open", auf.append)
+    a = app.Api(demo=True)
+    for ki in a._config:
+        a.schluessel_holen(ki)
+    assert len(auf) == 3 and all(u.startswith("https://platform.") for u in auf)
+    with pytest.raises(KeyError):
+        a.schluessel_holen("https://fremd.example")

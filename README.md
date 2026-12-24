@@ -7,7 +7,7 @@ Desktop-App, die Claude, ChatGPT und DeepSeek gemeinsam an einer Frage arbeiten 
 ## Starten
 Benötigt wird [Python](https://www.python.org/downloads/) (getestet mit 3.13). Projekt herunterladen, entpacken, dann
 `KI-Kollektiv starten.bat` doppelklicken. Ohne Schlüssel läuft die Demo (der Zusatz `--demo` erzwingt sie).
-Für echte Antworten in den Einstellungen API-Schlüssel eintragen:
+Für echte Antworten in den Einstellungen API-Schlüssel eintragen. Der Knopf „Anmelden und Schlüssel holen“ öffnet die passende Seite:
 - Claude: https://platform.claude.com
 - ChatGPT: https://platform.openai.com
 - DeepSeek: https://platform.deepseek.com

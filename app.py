@@ -37,6 +37,10 @@ MAX_ANHAENGE = 5
 MODI = {"empfehlung", "sparsam", "team", "gemeinsam", "alle"}
 ORIGINAL = {"claude": "https://claude.ai/new", "chatgpt": "https://chatgpt.com/", "deepseek": "https://chat.deepseek.com/"}
 
+# Hier meldet man sich beim Anbieter an, auch mit Google, und erstellt den Schlüssel.
+SCHLUESSELSEITE = {"claude": "https://platform.claude.com/settings/keys", "chatgpt": "https://platform.openai.com/api-keys",
+                   "deepseek": "https://platform.deepseek.com/api_keys"}
+
 
 class Api:
     """Alles ohne führenden Unterstrich ist aus dem Fenster heraus aufrufbar."""
@@ -371,6 +375,11 @@ class Api:
 
     def ausschliessen(self, person, an):
         self._gem.sperren(person, bool(an))
+        return {}
+
+    def schluessel_holen(self, ki):
+        """Öffnet den normalen Browser. Im App-Fenster selbst lässt Google keine Anmeldung zu."""
+        webbrowser.open(SCHLUESSELSEITE[ki])
         return {}
 
     def abo_status(self):
