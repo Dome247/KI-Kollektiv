@@ -26,8 +26,8 @@ Die API wird getrennt nach Verbrauch bezahlt. ChatGPT Plus und Claude Pro enthal
    die sich danach per Knopf ebenso zusammenführen lassen.
    Beiträge, die du als hilfreich bewertest, sind in den nächsten Fragen des Gesprächs als Grundlage gekennzeichnet.
    Fotos, PDFs, Word- und Textdateien lassen sich anhängen. Aus Dokumenten wird auf deinem Rechner reiner Text gelesen.
-   ChatGPT erzeugt und ändert Bilder, Claude und ChatGPT suchen bei aktuellen Fragen im Internet. Beides kostet extra
-   (ein Bild etwa 1 bis 2 US-Cent, jede Suche 1 US-Cent plus Tokens). Der geschätzte Preis steht da, bevor es losgeht.
+   ChatGPT erzeugt und ändert Bilder, alle drei suchen bei aktuellen Fragen im Internet. Ein Bild kostet etwa 1 bis 2
+   US-Cent, eine Suche bei Claude und ChatGPT 1 US-Cent plus Tokens, bei DeepSeek nur die Tokens. Der geschätzte Preis steht da, bevor es losgeht.
    Für Bilder verlangt OpenAI eventuell eine bestätigte Organisation.
    Auf Wunsch entstehen Dateien (Excel, Word, PDF, CSV und andere). Die KI schreibt nur den Inhalt, die App baut daraus
    die Datei. Auf dem Rechner läuft dafür kein Programm der KI.

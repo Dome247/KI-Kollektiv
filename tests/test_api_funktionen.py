@@ -156,5 +156,11 @@ def test_stopped_drawing_is_counted_as_paid():
     assert e["abgebrochen"] and e["geschaetzt"] and e["kosten"] == CFG["chatgpt"]["bild"]["kosten"]
 
 
-def test_deepseek_promises_nothing_extra(anbieter):
-    assert anbieter[0]("deepseek").kann == set()
+def test_deepseek_searches_without_extra_fee(anbieter):
+    bau, seen, _ = anbieter
+    d, out = bau("deepseek"), []
+    assert d.kann == {"web"}
+    assert "".join(d.answer("s", [], "p", out, web=True, tiefe="low")).startswith("Neu.")
+    pfad, r = seen[0]
+    assert pfad.endswith("/responses") and r["tools"] == [{"type": "web_search"}] and r["reasoning"] == {"effort": "none"}
+    assert out == [Usage(60, 40, 0, 10)]

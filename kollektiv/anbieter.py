@@ -222,11 +222,11 @@ class ClaudeProvider:
 
 
 class OpenAIStyleProvider:
-    """ChatGPT und DeepSeek sprechen dasselbe Protokoll (Chat Completions). Suche und Bilder gibt es nur bei OpenAI."""
+    """ChatGPT und DeepSeek sprechen dasselbe Protokoll (Chat Completions). Beide können suchen, Bilder gibt es nur bei OpenAI."""
 
     def __init__(self, cfg, key, deepseek=False):
         self.cfg, self.deepseek = cfg, deepseek
-        self.kann = set() if deepseek else {"sehen", "web", "bilder"}
+        self.kann = {"web"} if deepseek else {"sehen", "web", "bilder"}
         self.client = openai.OpenAI(api_key=key, base_url="https://api.deepseek.com" if deepseek
                                     else "https://api.openai.com/v1")
 
@@ -279,7 +279,10 @@ class OpenAIStyleProvider:
             yield "\n\n[Antwort wegen Längenlimit abgeschnitten]"
 
     def _answer_web(self, system, history, prompt, usage_out, sehen, tiefe):
-        """Die Suche gibt es bei OpenAI nur über die Responses-Schnittstelle."""
+        """Die Suche läuft bei OpenAI und DeepSeek über die Responses-Schnittstelle."""
+        if self.deepseek:
+            tiefe = {"low": "none", "high": "max"}.get(tiefe, tiefe)
+        name = self.cfg["name"]
         inhalt = [*({"type": "input_image", "image_url": f"data:{mime(p)};base64,{b64(p)}"} for p in sehen),
                   {"type": "input_text", "text": prompt}]
         text, ende = "", None
@@ -292,10 +295,13 @@ class OpenAIStyleProvider:
                 if ev.type == "response.output_text.delta":
                     text += ev.delta
                     yield ev.delta
+                elif ev.type == "response.output_item.added" and ev.item.type == "message" and text:
+                    text += "\n\n"  # Vor und nach einer Suche entstehen getrennte Textblöcke.
+                    yield "\n\n"
                 elif ev.type in ("response.completed", "response.incomplete", "response.failed"):
                     ende = ev.response
                 elif ev.type == "error":
-                    raise ProviderError(f"OpenAI meldet: {str(ev.message)[:200]}")
+                    raise ProviderError(f"{name} meldet: {str(ev.message)[:200]}")
                 else:
                     yield ""
         if ende is None:
@@ -313,7 +319,7 @@ class OpenAIStyleProvider:
             usage_out[:] = [Usage(u.input_tokens - cached, cached, 0, u.output_tokens,
                                   suchen * self.cfg.get("suche", {}).get("kosten", 0))]
         if ende.status == "failed":
-            raise ProviderError(f"OpenAI meldet: {str(getattr(ende.error, 'message', '') or 'Fehler')[:200]}")
+            raise ProviderError(f"{name} meldet: {str(getattr(ende.error, 'message', '') or 'Fehler')[:200]}")
         if rest := missing_sources(text, quellen):
             yield rest
         if ende.status == "incomplete":
