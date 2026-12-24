@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schöne Feiertage</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1533; }
+  svg { display: block; width: 100%; height: 100%; }
+  .flocke { fill: #fff; animation: fall linear infinite; }
+  @keyframes fall { from { transform: translateY(-20px); } to { transform: translateY(620px); } }
+  .licht { animation: blink 2s ease-in-out infinite alternate; }
+  .licht:nth-child(even) { animation-delay: 1s; }
+  @keyframes blink { from { opacity: .35; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .flocke, .licht { animation: none; } }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1000 600" role="img" aria-label="Winternacht mit Haus, Tannenbaum und drei Schneemännern">
+  <defs>
+    <linearGradient id="himmel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1533"/>
+      <stop offset="1" stop-color="#4a5d9c"/>
+    </linearGradient>
+    <g id="schneemann">
+      <circle cx="0" cy="0" r="42" fill="#fff"/>
+      <circle cx="0" cy="-58" r="30" fill="#fff"/>
+      <circle cx="0" cy="-102" r="21" fill="#fff"/>
+      <circle cx="-7" cy="-107" r="2.5" fill="#222"/>
+      <circle cx="7" cy="-107" r="2.5" fill="#222"/>
+      <path d="M0 -102 L20 -98 L0 -96 Z" fill="#f58a2c"/>
+      <path d="M-8 -92 Q0 -86 8 -92" stroke="#222" stroke-width="2" fill="none"/>
+      <circle cx="0" cy="-62" r="3" fill="#222"/>
+      <circle cx="0" cy="-48" r="3" fill="#222"/>
+      <path d="M-28 -62 L-58 -84 M28 -62 L58 -84" stroke="#6b4426" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </defs>
+
+  <!-- Himmel, Mond, Sterne -->
+  <rect width="1000" height="600" fill="url(#himmel)"/>
+  <circle cx="840" cy="100" r="45" fill="#fdf3c8"/>
+  <g fill="#fff">
+    <circle cx="90" cy="70" r="2"/><circle cx="210" cy="130" r="1.5"/>
+    <circle cx="340" cy="60" r="2"/><circle cx="470" cy="120" r="1.5"/>
+    <circle cx="590" cy="50" r="2"/><circle cx="700" cy="140" r="1.5"/>
+    <circle cx="930" cy="190" r="2"/>
+  </g>
+
+  <!-- Hügel -->
+  <path d="M0 400 Q250 290 520 390 T1000 360 V600 H0 Z" fill="#b9c8ea"/>
+  <path d="M0 455 Q300 390 600 445 T1000 430 V600 H0 Z" fill="#eef3ff"/>
+
+  <!-- Haus -->
+  <rect x="225" y="265" width="28" height="70" fill="#7a3b2e"/>
+  <rect x="90" y="340" width="190" height="125" fill="#8a4f34"/>
+  <path d="M70 345 L185 245 L300 345 Z" fill="#fff"/>
+  <rect x="112" y="370" width="42" height="42" fill="#ffd76a"/>
+  <rect x="216" y="370" width="42" height="42" fill="#ffd76a"/>
+  <path d="M133 370 V412 M112 391 H154 M237 370 V412 M216 391 H258" stroke="#5a3020" stroke-width="3"/>
+  <rect x="167" y="395" width="36" height="70" fill="#5a3020"/>
+  <circle cx="185" cy="415" r="9" fill="none" stroke="#3fa35b" stroke-width="5"/>
+
+  <!-- Tannenbaum -->
+  <rect x="848" y="440" width="24" height="40" fill="#6b4426"/>
+  <path d="M860 215 L915 310 H805 Z M860 270 L935 380 H785 Z M860 330 L955 450 H765 Z" fill="#1f7a46"/>
+  <path d="M860 190 L867 208 L886 209 L871 221 L876 239 L860 229 L844 239 L849 221 L834 209 L853 208 Z" fill="#ffd94a"/>
+  <g>
+    <circle class="licht" cx="845" cy="290" r="6" fill="#ff5a5a"/>
+    <circle class="licht" cx="880" cy="300" r="6" fill="#ffd94a"/>
+    <circle class="licht" cx="825" cy="360" r="6" fill="#6ac8ff"/>
+    <circle class="licht" cx="865" cy="350" r="6" fill="#ff5a5a"/>
+    <circle class="licht" cx="900" cy="365" r="6" fill="#ffd94a"/>
+    <circle class="licht" cx="800" cy="432" r="6" fill="#ffd94a"/>
+    <circle class="licht" cx="850" cy="420" r="6" fill="#6ac8ff"/>
+    <circle class="licht" cx="915" cy="430" r="6" fill="#ff5a5a"/>
+  </g>
+
+  <!-- Drei Schneemänner: Claude, ChatGPT, DeepSeek -->
+  <use href="#schneemann" x="400" y="490"/>
+  <use href="#schneemann" x="540" y="500"/>
+  <use href="#schneemann" x="680" y="490"/>
+  <g stroke-width="9" stroke-linecap="round" fill="none">
+    <path d="M382 408 Q400 418 418 408 L424 436" stroke="#d97757"/>
+    <path d="M522 418 Q540 428 558 418 L564 446" stroke="#2fa37c"/>
+    <path d="M662 408 Q680 418 698 408 L704 436" stroke="#4d6bfe"/>
+  </g>
+  <g fill="#1c2340" font-family="sans-serif" font-size="16" text-anchor="middle">
+    <text x="400" y="553">Claude</text>
+    <text x="540" y="563">ChatGPT</text>
+    <text x="680" y="553">DeepSeek</text>
+  </g>
+
+  <!-- HIER WEITERMALEN: Platz für ChatGPT und DeepSeek -->
+
+  <text x="500" y="215" fill="#fff" font-family="Georgia, serif" font-size="52" text-anchor="middle">Schöne Feiertage!</text>
+
+  <!-- Schneefall -->
+  <g>
+    <circle class="flocke" cx="60" r="4" style="animation-duration:9s"/>
+    <circle class="flocke" cx="150" r="3" style="animation-duration:12s;animation-delay:-4s"/>
+    <circle class="flocke" cx="250" r="5" style="animation-duration:8s;animation-delay:-2s"/>
+    <circle class="flocke" cx="340" r="3" style="animation-duration:11s;animation-delay:-7s"/>
+    <circle class="flocke" cx="440" r="4" style="animation-duration:10s;animation-delay:-5s"/>
+    <circle class="flocke" cx="530" r="3" style="animation-duration:13s;animation-delay:-9s"/>
+    <circle class="flocke" cx="620" r="5" style="animation-duration:8s;animation-delay:-6s"/>
+    <circle class="flocke" cx="720" r="3" style="animation-duration:12s;animation-delay:-1s"/>
+    <circle class="flocke" cx="800" r="4" style="animation-duration:9s;animation-delay:-3s"/>
+    <circle class="flocke" cx="890" r="3" style="animation-duration:11s;animation-delay:-8s"/>
+    <circle class="flocke" cx="960" r="4" style="animation-duration:10s;animation-delay:-2s"/>
+  </g>
+</svg>
+</body>
+</html>
