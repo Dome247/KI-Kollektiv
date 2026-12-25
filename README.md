@@ -20,7 +20,11 @@ Die API wird getrennt nach Verbrauch bezahlt. ChatGPT Plus und Claude Pro enthal
 2. **Auswahl:** Die Selbsteinschätzung wird mit deinen Bewertungen verrechnet. Dasselbe Thema zählt dreifach, derselbe
    Bereich einfach, alles andere kaum. Den Zuschlag bekommt, wer mit den geringsten Gesamtkosten bis zum Ziel auskommt. Wenig
    erprobte KIs bekommen einen kleinen Neugier-Bonus.
-3. **Arbeit:** *Empfehlung*: zeigt nur, welche KI sich lohnt, samt Preis und Grundlage. Dafür arbeiten nur die kleinen
+3. **Arbeit:** *Automatisch* ist die Voreinstellung: Statt aller drei ordnet nur eine kleine KI die Anfrage ein. Die App teilt sie dann
+   selbst zu und holt weitere KIs nur dazu, wenn das die Kosten bis zum Ziel senkt. Ausdrückliche Wünsche („Frag Claude“) gehen vor.
+   In einer Lernphase probiert die App je Bereich wenig erprobte KIs aus. Die Mehrkosten stehen getrennt als Entwicklungskosten unter „Verbrauch“,
+   dort steht auch der Realwert des Hubs: was dieselben Ziele mit nur einer KI gekostet hätten, und woran es lag, wenn er teurer war.
+   Die übrigen Arbeitsweisen sind zum Selbstwählen. *Empfehlung*: zeigt nur, welche KI sich lohnt, samt Preis und Grundlage. Dafür arbeiten nur die kleinen
    Modelle. *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Gemeinsam*: alle antworten, lesen
    sich gegenseitig, berichtigen Fehler, und eine KI schreibt das gemeinsame Ergebnis. *Alle*: unabhängige Antworten,
    die sich danach per Knopf ebenso zusammenführen lassen.

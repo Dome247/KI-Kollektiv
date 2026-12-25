@@ -333,8 +333,9 @@ const REAKTION = {
     runde.plan.textContent = `${[e.kategorie, ...e.themen].join(", ")}. ${e.grund}`;
     for (const [k, b] of Object.entries(e.meldungen)) {
       const c = runde.karten[k], rat = e.modus === "empfehlung", dran = !rat && (k === e.lead || e.weitere.includes(k));
-      c.meldung.textContent = `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %${rat ? `, etwa ${euro(b.kosten)}` : ""})`;
-      c.rolle.textContent = dran ? "Wartet" : b.beitragen ? "Hält sich zurück" : "Hat nichts beizutragen";
+      c.meldung.textContent = e.hub ? `${dran && k === e.lead ? `Ziel: ${b.beitrag} ` : ""}(allein bis zum Ziel etwa ${zahl(100 * b.kosten * b.fragen, 2)} Cent)`
+        : `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %${rat ? `, etwa ${euro(b.kosten)}` : ""})`;
+      c.rolle.textContent = dran ? "Wartet" : e.hub ? "Nicht nötig" : b.beitragen ? "Hält sich zurück" : "Hat nichts beizutragen";
       c.meldung.title = `Selbst geschätzt: ${b.eignung} %\nMit Erfahrung aus Bewertungen: ${Math.round(b.qualitaet)} %\nAussicht, mit einer Frage ans Ziel zu kommen: ${Math.round(b.chance)} %\nBis zum Ziel: etwa ${fragen(Math.round(10 * b.fragen) / 10)}, ${zahl(100 * b.zielkosten, 2)} Cent`;
       if (rat && k === e.lead) { c.rolle.textContent = "Empfohlen"; c.karte.className = "beitrag lead"; }
       if (!dran) c.fuss.replaceChildren(nachfrageKnopf(k, rat ? "Jetzt fragen" : undefined));
@@ -627,15 +628,24 @@ async function zeigeVerbrauch() {
     zeile.append(feld); reihe.append(zeile, doppelt, hinweis); real.push(reihe);
   }
   if (KIS.some(abo)) real.push(el("p", "meldung", "Beim Abo gilt: Preis eines Prozentpunkts mal verbrauchte Prozentpunkte. Dafür liest die App den Stand vor und nach jeder Frage. Bis genug Messungen da sind, steht unten „Schätzung“. Geschenktes Guthaben ist herausgerechnet, also so, als hättest du nur das bezahlte. Nimm den Haken weg, sobald der Bonus endet. Nutzt du das Abo auch anderswo, steckt das in der dritten Spalte mit drin."));
-  const WEISE = { sparsam: "Sparsam", team: "Team", gemeinsam: "Gemeinsam", alle: "Alle", gemischt: "Gemischt" }, STAND = { offen: "offen", erreicht: "erreicht", aufgegeben: "aufgegeben" };
+  const WEISE = { auto: "Automatisch", sparsam: "Sparsam", team: "Team", gemeinsam: "Gemeinsam", alle: "Alle", gemischt: "Gemischt" }, STAND = { offen: "offen", erreicht: "erreicht", aufgegeben: "aufgegeben" };
   const ziele = [el("h3", "", "Kosten bis zum Ziel")];
   if (!v.ziele.length) ziele.push(el("p", "", "Noch keine Ziele. Ein Ziel beginnt mit deiner nächsten Frage und endet, wenn du „Ziel erreicht“ klickst."));
   if (v.arbeitsweisen.length) ziele.push(tabelle(["Arbeitsweise", "Erreicht", "Fragen je Ziel", "Kosten je Ziel"],
     v.arbeitsweisen.map(x => [WEISE[x.modus] || x.modus, `${x.erreicht} von ${x.beendet}`, x.fragen == null ? null : zahl(x.fragen, 1), x.je_ziel == null ? null : cent(x.je_ziel)])));
+  const vz = x => Math.abs(x) < 5e-6 ? "0 Cent" : `${x < 0 ? "−" : "+"}${zahl(100 * Math.abs(x), Math.abs(x) < .01 ? 3 : 2)} Cent`;
+  if (v.hub) {
+    const h = v.hub, allein = status.kis[h.stamm].name;
+    ziele.push(el("h3", "", "Realwert des Hubs"),
+      el("p", "", `${vz(h.wert)} gegenüber ${allein} allein, der günstigsten einzelnen KI. ${h.ziele === 1 ? "Ein Ziel" : `${h.ziele} Ziele`} mit „Automatisch“ kosteten ${cent(h.kosten)}, mit ${allein} allein wären es etwa ${cent(h.allein)}.`),
+      tabelle(["Woher das kommt", "Beitrag zum Realwert"], [["Verteilen der Anfragen", vz(-h.teile.Verteilen)], ["Entwicklungskosten der Lernphase", vz(-h.teile.Lernphase)], ["Auswahl der KIs", vz(-h.teile.Auswahl)], ["Laufend, also ohne Entwicklungskosten", vz(h.wert + h.teile.Lernphase)]]),
+      ...(h.ziele < h.urteil_ab ? [] : [el("p", "", h.wert + h.teile.Lernphase > 0 ? "Ohne Entwicklungskosten ist der Hub günstiger als jede einzelne KI." : `Bisher bringt das Verteilen keinen Vorteil: Mit ${allein} allein kämst du günstiger ans Ziel.`)]),
+      el("p", "meldung", `${h.ziele < h.urteil_ab ? `Zwischenstand: Aussagekräftig wird das ab etwa ${h.urteil_ab} Zielen. ` : ""}Der Vergleich ist teilweise geschätzt, denn der andere Weg wurde nicht gegangen. Ziele mit deinem ausdrücklichen Wunsch zählen nicht mit.`));
+  }
   if (v.ziele.length) {
-    const t = tabelle(["Letzte Ziele", "Fragen", "Kosten", "Stand"], v.ziele.map(z => [z.frage, zahl(z.runden), cent(z.kosten), ""]));
+    const t = tabelle(["Letzte Ziele", "Fragen", "Kosten", "Realwert des Hubs", "Stand"], v.ziele.map(z => [z.frage, zahl(z.runden), cent(z.kosten), z.wert == null ? null : `${vz(z.wert)}: ${z.grund}`, ""]));
     v.ziele.forEach((z, i) => {
-      const s = el("select"), feld = t.rows[i + 1].cells[3]; s.setAttribute("aria-label", "Stand dieses Ziels");
+      const s = el("select"), feld = t.rows[i + 1].cells[4]; s.setAttribute("aria-label", "Stand dieses Ziels");
       for (const [w, n] of Object.entries(STAND)) { const o = el("option", "", n); o.value = w; s.append(o); }
       s.value = z.status; s.onchange = async () => { const r = await pywebview.api.ziel_beenden(s.value, z.id); if (r.fehler) s.value = z.status; else { zeigeZiel(r.stand); zeigeVerbrauch(); } };
       feld.replaceChildren(s);

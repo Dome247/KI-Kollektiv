@@ -52,6 +52,18 @@ def supplement_rate(versuche, jetzt=None):
     return (VERTRAUEN + sum(w for w, ok in gewichte if ok)) / (VERTRAUEN + sum(w for w, _ in gewichte))
 
 
+def helpers(bids, lead, moeglich):
+    """Wer soll die Hauptantwort ergänzen? Nur, wer die erwarteten Kosten bis zum Ziel wirklich senkt."""
+    chance, preis, dazu = bids[lead]["chance"] / 100, bids[lead]["kosten"] + bids[lead].get("runde", 0), []
+    for ki in sorted(moeglich, key=lambda k: bids[k]["kosten"] / max(1, bids[k]["ergaenzung"])):
+        # Halb, weil KIs oft dieselben Lücken haben und eine Ergänzung deshalb seltener hilft als eine eigene Antwort.
+        neu = 1 - (1 - chance) * (1 - bids[ki]["ergaenzung"] / 200)
+        if (preis + bids[ki]["kosten"]) / neu < preis / chance:
+            chance, preis = neu, preis + bids[ki]["kosten"]
+            dazu.append(ki)
+    return dazu, preis / chance
+
+
 def add_scores(bids):
     """Rechnet auf das Ziel um: Führt eine Frage mit 50 % Aussicht ans Ziel, braucht es im Mittel zwei davon.
 

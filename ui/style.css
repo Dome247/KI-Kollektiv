@@ -46,6 +46,7 @@ button.haupt { background: var(--wasser); color: var(--auf-wasser); border-color
 .anhang { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 3px 4px 3px 10px; font-size: 13px; background: var(--grund); border: 1px solid var(--linie); border-radius: 6px; overflow-wrap: anywhere; }
 .anhang small { color: var(--leise); } .anhang button { padding: 0 7px; font-size: 13px; }
 .runde > .anhang { padding-right: 10px; margin: 4px 6px 0 0; }
+#frage { flex: 1 1 calc(100% - 140px); }
 body.ziehen #eingabe { outline: 2px dashed var(--wasser); outline-offset: -6px; }
 .bild { margin: 0; } .bild img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 6px; }
 .bild button { padding: 2px 9px; font-size: 13px; }

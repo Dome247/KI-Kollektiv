@@ -37,8 +37,9 @@ BID_SCHEMA = {
         "antwort_tokens": {"type": "integer"},
         "websuche": {"type": "boolean"},
         "bild_erzeugen": {"type": "boolean"},
+        "wunsch": {"type": "array", "items": {"type": "string", "enum": ["claude", "chatgpt", "deepseek"]}},
     },
-    "required": ["beitragen", "beitrag", "kategorie", "themen", "eignung", "antwort_tokens", "websuche", "bild_erzeugen"],
+    "required": ["beitragen", "beitrag", "kategorie", "themen", "eignung", "antwort_tokens", "websuche", "bild_erzeugen", "wunsch"],
     "additionalProperties": False,
 }
 
@@ -89,7 +90,8 @@ def clean_bid(raw):
             "kategorie": kat if kat in KATEGORIEN else "Alltag",
             "themen": themen, "eignung": eignung, "antwort_tokens": tokens,
             "websuche": raw.get("websuche") is True,
-            "bild_erzeugen": raw.get("bild_erzeugen") is True}
+            "bild_erzeugen": raw.get("bild_erzeugen") is True,
+            "wunsch": [k for k in ("claude", "chatgpt", "deepseek") if k in (raw["wunsch"] if isinstance(raw.get("wunsch"), list) else [])]}
 
 
 def _parse_json(text):
@@ -388,7 +390,7 @@ class DemoProvider:
             "Programmieren": ["code", "python", "app", "programm"], "Texte": ["text", "brief", "mail"],
             "Analyse & Logik": ["rechne", "vergleich", "warum", "analys"],
             "Kreatives": ["idee", "geschichte", "name"]}.items() if any(w in q for w in words)), "Alltag")
-        e = self.STAERKEN[self.ki].get(kat, 35)
+        e = 80 if system.startswith("Du ordnest") else self.STAERKEN[self.ki].get(kat, 35)
         return ({"beitragen": e >= 50, "beitrag": f"Demo-Meldung für den Bereich {kat}." if e >= 50
                  else "Hier haben andere mehr beizutragen.", "kategorie": kat, "eignung": e,
                  "themen": [w for w in ("Python", "Autos", "Ideen") if w.lower()[:4] in q], "antwort_tokens": 300}, Usage(eingabe=500, ausgabe=80))

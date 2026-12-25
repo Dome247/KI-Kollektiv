@@ -37,7 +37,7 @@ BASE = Path(__file__).resolve().parent
 DIENST = "KI-Kollektiv"
 MAX_ANHAENGE = 5
 MESSBAR = .005  # Dollar Listenwert. Eine bloße Meldung lohnt keine Messung.
-MODI = {"empfehlung", "sparsam", "team", "gemeinsam", "alle"}
+MODI = {"auto", "empfehlung", "sparsam", "team", "gemeinsam", "alle"}
 ORIGINAL = {"claude": "https://claude.ai/new", "chatgpt": "https://chatgpt.com/", "deepseek": "https://chat.deepseek.com/"}
 
 # Hier meldet man sich beim Anbieter an, auch mit Google, und erstellt den Schlüssel.

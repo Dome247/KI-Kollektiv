@@ -2,6 +2,7 @@
 
 Die Auswahl selbst ist gewöhnliche Rechnung und kostet nichts.
 """
+import re
 import tempfile
 import threading
 import time
@@ -15,7 +16,7 @@ from . import person, wissen
 from .anhang import als_prompt, als_uebersicht
 from .anbieter import KATEGORIEN, ProviderError, Usage, cost, explain
 from .kosten import Kosten
-from .kompetenz import add_scores, expected_quality, supplement_rate
+from .kompetenz import MINDEST_ANTEIL, add_scores, expected_quality, helpers, supplement_rate
 
 # Die Stellschrauben fürs Lernen (MINDEST_ANTEIL, NEUGIER, ...) stehen in kompetenz.py.
 MINDEST_EIGNUNG = 40  # So viel Prozent Aussicht auf eine hilfreiche Ergänzung muss es mindestens geben
@@ -23,7 +24,11 @@ CACHE_SEKUNDEN = 300
 BILD_TOKENS = 1500   # Annahme für ein mitgeschicktes Bild
 BILDER_ZUGLEICH = 5
 EIGENES = 1000       # So viele Tokens hat etwa die kürzeste Frage samt Anweisung dieser App
+# Kommt in einer Nachfrage so etwas vor, ordnet der Hub neu ein. Sonst gilt die Einordnung vom Anfang des Ziels weiter.
+NEU_EINORDNEN = re.compile(r"claude|chatgpt|gpt|deepseek|\balle\b|gemeinsam|zusammen|gruppe|bild|zeichn|foto|grafik|such|aktuell|heute|internet|\bweb|online", re.I)
 TEUER_AB = .01       # Euro, darunter lohnt kein Hinweis
+LERNZIELE = 3         # So viele beendete Ziele je KI und Bereich sammelt der Hub, bevor er nur noch nach Kosten geht
+URTEIL_AB = 10        # Vorher ist der Vergleich mit nur einer KI ein Zwischenstand
 TEUER = 2            # Ab dem Doppelten der erwarteten Kosten bis zum Ziel gibt es einen Hinweis
 SUCHEN = 2           # Annahme: so viele Suchen je Frage ...
 SUCH_TOKENS = 8000   # ... und so viele gelesene Tokens aus Webseiten
@@ -62,7 +67,25 @@ SYSTEM_MELDUNG = (
     "antwort_tokens (ganze Zahl): geschätzte Länge der Antwort in Tokens.\n"
     "websuche (true/false): Braucht eine gute Antwort aktuelle Angaben aus dem Internet, oder ist eine Suche verlangt?\n"
     "bild_erzeugen (true/false): Will der Mensch als Ergebnis ein neues oder geändertes Bild?\n"
+    "wunsch (Liste): Welche KIs verlangt der Mensch ausdrücklich? Werte claude, chatgpt, deepseek, sonst leer.\n"
     "{name} kann außer Text: {kann}."
+)
+# Der Hub fragt nicht alle, sondern lässt ein kleines Modell die Anfrage einordnen. Wer sie bekommt, entscheidet die Rechnung hier.
+SYSTEM_HUB = (
+    "Du ordnest Anfragen für ein Kollektiv aus {namen} ein. Beantworte die Anfrage nicht und wähle keine KI aus. "
+    "Antworte nur mit einem JSON-Objekt mit diesen Feldern:\n"
+    "beitragen: immer true\n"
+    "beitrag (Text): In höchstens zwölf Wörtern in der Sprache der Frage, was der Mensch am Ende haben will.\n"
+    "kategorie (Text): genau eine von " + ", ".join(KATEGORIEN) + ". Bilder nur, wenn ein neues oder "
+    "geändertes Bild entstehen soll.\n"
+    "themen (Liste): 1 bis 3 kurze Schlagworte zum Fachgebiet, ohne persönliche Angaben. Nimm passende bekannte Themen wörtlich.\n"
+    "eignung (ganze Zahl 0-100): Wahrscheinlichkeit, dass eine einzelne gute KI das mit einer Antwort erledigt. Einfaches über 85, "
+    "Aufgaben mit mehreren Schritten, unklarem Wunsch oder hohem Fehlerrisiko unter 60.\n"
+    "antwort_tokens (ganze Zahl): geschätzte Länge der Antwort in Tokens.\n"
+    "websuche (true/false): Braucht eine gute Antwort aktuelle Angaben aus dem Internet, oder ist eine Suche verlangt?\n"
+    "bild_erzeugen (true/false): Will der Mensch als Ergebnis ein neues oder geändertes Bild?\n"
+    "wunsch (Liste): Welche KIs sollen nach dem ausdrücklichen Wunsch des Menschen antworten? Werte claude, chatgpt, deepseek. "
+    "Verlangt er alle oder eine Gruppenarbeit, nenn alle drei. Eine bloße Erwähnung zählt nicht. Sonst leer."
 )
 
 
@@ -138,7 +161,8 @@ class Coordinator:
 
     def _goal(self, z):
         kosten = sum(k * self.kosten.faktor(ki, self.providers.get(ki) if abo else None) for ki, abo, k in z["kosten"])
-        return {**z, "kosten": kosten}
+        hub = sum(k * self.kosten.faktor(ki, self.providers.get(ki) if abo else None) for ki, abo, k in z["hub"])
+        return {**z, "kosten": kosten, "hub": hub}
 
     def goal_state(self):
         """Stand des laufenden Ziels für die Anzeige, None ohne Ziel."""
@@ -158,20 +182,57 @@ class Coordinator:
         if self.ziel and nr == self.ziel["id"] and status != "offen":
             self.ziel = None
 
+    def _hub_value(self, alle):
+        """Realwert des Hubs: Was hätten dieselben Ziele gekostet, wenn immer dieselbe einzelne KI geantwortet hätte?
+
+        Verglichen wird mit der KI, die über alle Ziele zusammen die günstigste gewesen wäre. War sie an einem Ziel allein
+        beteiligt, ist ihr Preis dort gemessen, sonst geschätzt. Ist der Hub teurer, steht dabei, woran es lag."""
+        fertig = [z for z in alle if z["modus"] == "auto" and z["status"] != "offen" and z["allein"]]
+        for z in fertig:
+            ki, mass = z["dran"][0] if len(z["dran"]) == 1 else None, 1
+            if ki in z["allein"] and z["allein"][ki][0]:
+                # War die Antwort kürzer als gedacht, wäre sie auch bei den anderen KIs billiger gewesen. War sie teurer, liegt das
+                # im Zweifel an dieser KI. So rechnet sich der Hub nicht schön.
+                mass = min(1, (z["kosten"] - z["hub"]) / z["runden"] / z["allein"][ki][0])
+            z["allein"] = {k: je * mass * fragen for k, (je, fragen) in z["allein"].items()}
+            if ki in z["allein"]:
+                z["allein"][ki] = z["kosten"] - z["hub"]
+        kis = {k for z in fertig for k in z["allein"]}
+        if not kis:
+            return None
+        stamm = min(kis, key=lambda k: (-sum(k in z["allein"] for z in fertig), sum(z["allein"].get(k, 0) for z in fertig)))
+        fertig, n = [z for z in fertig if stamm in z["allein"]], self.namen
+        teile = {"Verteilen": 0, "Lernphase": 0, "Auswahl": 0}
+        for z in fertig:
+            z["wert"] = z["allein"][stamm] - z["kosten"]
+            # Der Rest ist, was die Auswahl gebracht (unter 0) oder gekostet hat (über 0).
+            t = {"Verteilen": z["hub"], "Lernphase": z["entwicklung"], "Auswahl": -z["wert"] - z["hub"] - z["entwicklung"]}
+            for k in t:
+                teile[k] += t[k]
+            wer, grund = " und ".join(n[k] for k in z["dran"]), max(t, key=t.get)
+            z["grund"] = f"günstiger als {n[stamm]} allein" if z["wert"] >= 0 else {
+                "Verteilen": f"{n[stamm]} war gewählt, dazu kam das Verteilen" if z["dran"] == [stamm] else "das Verteilen",
+                "Lernphase": f"Lernphase, {wer} wurde ausprobiert",
+                "Auswahl": f"{wer} galt vorher als günstiger, brauchte aber mehr als erwartet"}[grund]
+        return {"ziele": len(fertig), "urteil_ab": URTEIL_AB, "stamm": stamm, "kosten": sum(z["kosten"] for z in fertig),
+                "allein": sum(z["allein"][stamm] for z in fertig), "wert": sum(z["wert"] for z in fertig), "teile": teile}
+
     def goals(self):
         """Alle Ziele und der Schnitt je Arbeitsweise. Auch aufgegebene Ziele haben gekostet und zählen deshalb mit."""
         alle, je = [self._goal(z) for z in self.store.goals()], {}
         for z in alle:
             if z["status"] != "offen":
-                s = je.setdefault(z["modus"], {"modus": z["modus"], "erreicht": 0, "beendet": 0, "runden": 0, "kosten": 0})
+                s = je.setdefault(z["modus"], {"modus": z["modus"], "erreicht": 0, "beendet": 0, "runden": 0, "kosten": 0, "entwicklung": 0})
                 s["beendet"] += 1
                 s["erreicht"] += z["status"] == "erreicht"
                 s["runden"] += z["runden"]
-                s["kosten"] += z["kosten"]
+                s["kosten"] += z["kosten"] - z["entwicklung"]
+                s["entwicklung"] += z["entwicklung"]
         for s in je.values():
             s["je_ziel"] = s["kosten"] / s["erreicht"] if s["erreicht"] else None
             s["fragen"] = s["runden"] / s["erreicht"] if s["erreicht"] else None
-        return {"ziele": alle[:12], "arbeitsweisen": sorted(je.values(), key=lambda s: s["je_ziel"] or 9e9)}
+        hub = self._hub_value(alle)
+        return {"hub": hub, "entwicklung": sum(z["entwicklung"] for z in alle), "ziele": alle[:12], "arbeitsweisen": sorted(je.values(), key=lambda s: s["je_ziel"] or 9e9)}
 
     # ---------- Verlauf ----------
     def history(self, before=None):
@@ -231,6 +292,71 @@ class Coordinator:
         return namen
 
     # ---------- Phase 1: Meldungen ----------
+    def _dispatch(self, runde, frage):
+        """Der Hub: Die billigste KI ordnet die Anfrage ein, die anderen erfahren davon nichts. Fällt sie aus, übernimmt die nächste."""
+        def verteile(bid):
+            runde["einordnung"] = bid
+            runde["meldungen"] = {k: {**bid, "beitragen": True, "themen": list(bid.get("themen", []))} for k in self.providers}
+
+        def preis(ki):
+            k = self.store.bid_cost(ki)
+            return self.real(ki, k if k is not None else {"deepseek": .0003, "chatgpt": .0006}.get(ki, .0007))
+        vor = self.rounds[-2] if len(self.rounds) > 1 else {}
+        if (vor.get("einordnung") and vor["ziel"][0] == runde["ziel"][0] and not vor["bild"] and not vor["web"] and not runde["fotos"]
+                and not runde["namen"] and not NEU_EINORDNEN.search(runde["frage"]) and not self.goal_state()["teuer"]):
+            runde["hub"] = vor["hub"]
+            return verteile(vor["einordnung"])
+        fehler = None
+        for ki in sorted(self.providers, key=preis):
+            if self.stop.is_set():
+                return
+            try:
+                bid, kosten = self._bid(ki, frage, None)
+            except Exception as e:
+                fehler = explain(e)
+                continue
+            runde["meldungskosten"][ki] = self.real(ki, kosten)
+            runde["hub"] = ki
+            verteile(bid)
+            self.emit({"typ": "meldungskosten", "ki": ki, "kosten": self.real(ki, kosten), "abo": ki in self.abo})
+            return
+        if fehler:
+            runde["hubfehler"] = fehler
+
+    def _hub_plan(self, runde, bids, versuche):
+        """-> (lead, weitere, Ablauf). Wünsche des Menschen gehen vor, sonst zählen die Kosten bis zum Ziel."""
+        kann = [k for k in bids if self._fits(runde, k)] or list(bids)
+        wunsch = [k for k in next(iter(bids.values())).get("wunsch", []) if k in kann]
+        lead = max(wunsch or kann, key=lambda k: bids[k]["nutzen"])
+        if wunsch:
+            rest = [k for k in wunsch if k != lead]
+            return lead, rest, ("alle" if runde["bild"] else "gemeinsam") if rest else "sparsam"
+        if runde["bild"]:
+            return lead, [], "sparsam"
+        neu = self._learn(runde, bids, kann, versuche)
+        dazu, ziel = helpers(bids, lead, [k for k in kann if k != lead])
+        if neu:
+            # Wie viel vom Preis dieser Antwort nur dem Lernen dient. Geschätzt, denn der andere Weg wird ja nicht gegangen.
+            sonst, jetzt = self._round_price(runde, [lead, *dazu]), self._round_price(runde, [neu])
+            runde["lernen"] = {"ki": neu, "anteil": max(0, 1 - sonst / jetzt) if jetzt else 0}
+            return neu, [], "sparsam"
+        bids[lead]["zielkosten"] = ziel
+        return lead, dazu, "team"
+
+    def _learn(self, runde, bids, kann, versuche):
+        """Lernphase: Wen soll der Hub ausprobieren, weil er ihn in diesem Bereich noch zu wenig kennt? None, wenn niemanden."""
+        beste = max(bids[k]["chance"] for k in kann)
+        zahl = {k: sum(v["kategorie"] == runde["kategorie"] for v in versuche.get(k, [])) for k in kann
+                if bids[k]["chance"] >= MINDEST_ANTEIL * beste}
+        # Innerhalb eines Ziels bleibt es bei derselben KI, sonst ließe sich nicht sagen, wer hingeführt hat.
+        vorher = [r["lead"] for r in self.rounds[:-1] if r["ziel"][0] == runde["ziel"][0] and r.get("lernen")]
+        if vorher and vorher[-1] in zahl:
+            return vorher[-1]
+        offen = [k for k in zahl if zahl[k] < LERNZIELE]
+        if len(kann) < 2 or not offen or runde["ziel"][1] > 1:
+            return None
+        return min(offen, key=lambda k: (zahl[k], -bids[k]["nutzen"]))
+
     def _bid(self, ki, frage, profile):
         name = self.namen[ki]
         andere = " und ".join(n for k, n in self.namen.items() if k != ki) or "niemandem sonst"
@@ -239,10 +365,11 @@ class Coordinator:
         if verlauf:
             alt = verlauf[-1]["content"]
             kontext = (f"LETZTE FRAGE:\n{verlauf[-2]['content'][:1000]}\n\nLETZTE ANTWORT (gekürzt):\n{alt[:1500]}\n\n")
-        prompt = (f"BISHERIGE BEWERTUNGEN DURCH DEN MENSCHEN:\n{profile_text(profile, self.namen)}\n\n"
+        hub = profile is None  # Der Hub braucht keine Bewertungen, die verrechnet die App selbst.
+        prompt = (("" if hub else f"BISHERIGE BEWERTUNGEN DURCH DEN MENSCHEN:\n{profile_text(profile, self.namen)}\n\n") +
                   f"BEKANNTE THEMEN: {', '.join(self.store.known_topics()) or 'keine'}\n\n{self._helpful()}{kontext}FRAGE:\n{frage}")
         start = time.perf_counter()
-        bid, u = self.providers[ki].bid(SYSTEM_MELDUNG.format(
+        bid, u = self.providers[ki].bid(SYSTEM_HUB.format(namen=", ".join(self.namen.values())) if hub else SYSTEM_MELDUNG.format(
             name=name, andere=andere, kann=", ".join(KANN[k] for k in sorted(self.kann[ki])) or "nichts"), prompt)
         sekunden, kosten = time.perf_counter() - start, cost(self.config[ki], "meldung", u)
         self.store.measure(ki, self.config[ki]["meldung"]["modell"], "meldung", "ok", u, sekunden, kosten,
@@ -262,8 +389,7 @@ class Coordinator:
         basis = max(0, basis - EIGENES)
         neu += int(basis * (1 - anteil))
         u = Usage(eingabe=neu + (0 if warm else verlauf), cache=(verlauf if warm else 0) + int(basis * anteil),
-                  ausgabe=int((self.store.usual_output(ki, "haupt") or bid["antwort_tokens"])
-                              * TIEFE_FAKTOR[runde.get("tiefe", "normal")]))
+                  ausgabe=int(self.store.usual_output(ki, bid["antwort_tokens"] * TIEFE_FAKTOR[runde.get("tiefe", "normal")])))
         return self.real(ki, cost(self.config[ki], "antwort", u) + SUCHEN * web * self.config[ki].get("suche", {}).get("kosten", 0))
 
     def _image_price(self, ki):
@@ -423,7 +549,7 @@ class Coordinator:
                 pannen += mehr
                 if gebaut or aenderungen or pannen:
                     anzeige = "\n\n".join([rest or ("Hier ist mein Vorschlag." if aenderungen else "Hier ist die Datei."), *pannen])
-            beitrag = {"text": text, "bilder": dateien, "aenderungen": aenderungen}  # mit Dateiinhalt, damit "ändere die Tabelle" klappt
+            beitrag = {"text": text, "bilder": dateien, "aenderungen": aenderungen, "kosten": kosten}  # mit Dateiinhalt, damit "ändere die Tabelle" klappt
             if rolle == "pruefung":
                 runde["pruefungen"][ki] = text
             elif rolle == "gemeinsam":
@@ -443,8 +569,10 @@ class Coordinator:
         elif not text and not fehler and not abgebrochen:
             fehler = "Es kam eine leere Antwort zurück."
         ergebnis = "fehler" if fehler else "abgebrochen" if abgebrochen else "nichts" if nichts else "ok"
+        geplant = runde["meldungen"].get(ki, {}).get("antwort_tokens") if rolle == "haupt" and not bild else None
         self.store.measure(ki, self.config[ki]["antwort"]["modell"], rolle, ergebnis, u, sekunden, kosten,
-                           not verbrauch, beitrag_id, ki in self.abo, runde["kategorie"], runde.get("ziel"))
+                           not verbrauch, beitrag_id, ki in self.abo, runde["kategorie"], runde.get("ziel"),
+                           geplant and geplant * TIEFE_FAKTOR[runde.get("tiefe", "normal")])
         self.emit({"typ": "ende", "ki": ki, "rolle": rolle, "id": beitrag_id, "kosten": self.real(ki, kosten), "text": anzeige, "dateien": gebaut,
                    "gemerkt": gemerkt, "ich_neu": ueber_dich[0], "ich_vorbei": ueber_dich[1], "aenderungen": [a.anzeige() for a in aenderungen],
                    "geschaetzt": not verbrauch or (bool(dateien) and u.fest is None) or (web and ki in self.abo), "bilder": dateien,
@@ -477,8 +605,11 @@ class Coordinator:
         profile = self.store.profile()
         ueberblick = als_uebersicht(frage, anhaenge) + (
             f"\n\n{self.ordner.uebersicht(60)}\n{self.ordner.wissen.auszug(frage, 800, 5)}Jede KI kann diese Dateien lesen und Änderungen vorschlagen." if self.ordner else "")
+        auto = modus == "auto"
+        if auto:
+            self._dispatch(runde, ueberblick)
         with ThreadPoolExecutor(max_workers=3) as ex:
-            jobs = {ki: ex.submit(self._bid, ki, ueberblick, profile) for ki in self.providers}
+            jobs = {} if auto else {ki: ex.submit(self._bid, ki, ueberblick, profile) for ki in self.providers}
             for ki, job in jobs.items():
                 try:
                     bid, kosten = job.result()
@@ -489,7 +620,7 @@ class Coordinator:
                     self.emit({"typ": "ende", "ki": ki, "id": None, "kosten": 0, "fehler": explain(e)})
         bids = runde["meldungen"]
         if not bids:
-            self.emit({"typ": "fertig", "grund": "Keine KI war erreichbar."})
+            self.emit({"typ": "fertig", "grund": "Keine KI war erreichbar." + (f" {runde['hubfehler']}" if runde.get("hubfehler") else "")})
             return
         if 2 * sum(b.get("bild_erzeugen", b["kategorie"] == "Bilder") for b in bids.values()) >= len(bids):
             runde["kategorie"] = "Bilder"
@@ -506,6 +637,8 @@ class Coordinator:
         erfahrungen, versuche = {}, {}
         for e in self.store.goal_attempts():
             versuche.setdefault(e["ki"], []).append(e)
+        stand = self.goal_state() if auto and nr else None
+        teuer = {r["lead"] for r in self.rounds[:-1] if r.get("ziel", (0,))[0] == runde["ziel"][0]} if stand and stand["teuer"] else set()
         runde_kosten = sum(runde["meldungskosten"].values())
         for e in self.store.contributions():
             if e["bewertung"] is not None:
@@ -521,6 +654,8 @@ class Coordinator:
             b["ergaenzung"] = b["qualitaet"] * supplement_rate(self.store.supplements(ki, runde["kategorie"]))
             # Hilfreich heißt noch nicht am Ziel. Beendete Ziele zeigen, wie viele Fragen es wirklich braucht.
             b["chance"], b["ziele"] = expected_quality(b["qualitaet"], versuche.get(ki, []), runde["kategorie"], runde["themen"], modell)
+            if auto and teuer and ki in teuer:
+                b["chance"] /= 2  # Zieht sich ein Ziel hin, sollen andere mithelfen oder übernehmen.
             b["runde"] = runde_kosten
             b["kosten"] = self.estimate(ki, b, frage, runde["bild"], runde["web"])
         add_scores(bids)
@@ -532,8 +667,15 @@ class Coordinator:
                            {k: b for k, b in bids.items() if k == lead or self._fits(runde, k)}, lead) + self._hint(runde)})
             self._finish()
             return
-        lead, weitere = pick(bids, "alle" if modus == "gemeinsam" else modus)
-        weitere = [k for k in weitere if self._fits(runde, k)]
+        if auto:
+            allein = {k: [b["kosten"], b["fragen"]] for k, b in bids.items() if self._fits(runde, k)}
+            lead, weitere, modus = self._hub_plan(runde, bids, versuche)
+            # Bei einem ausdrücklichen Wunsch hatte der Hub keine Wahl, das zählt nicht zu seinem Wert.
+            if self.ziel["kosten"] is None and not bids[lead].get("wunsch"):
+                self.store.goal_alone(self.ziel["id"], allein)
+        else:
+            lead, weitere = pick(bids, "alle" if modus == "gemeinsam" else modus)
+            weitere = [k for k in weitere if self._fits(runde, k)]
         gemeinsam = modus == "gemeinsam"
         if runde["bild"] and modus != "alle":  # Ein fertiges Bild braucht keine Ergänzung.
             weitere = []
@@ -542,7 +684,9 @@ class Coordinator:
         grund = "Alle antworten unabhängig voneinander." if modus == "alle" and not runde["bild"] else \
             "Erst antworten alle, dann lesen sie sich gegenseitig, am Ende steht ein gemeinsames Ergebnis." \
             if gemeinsam and weitere else self._reason(bids, lead)
-        self.emit({"typ": "plan", "kategorie": runde["kategorie"], "themen": runde["themen"], "lead": lead, "weitere": weitere,
+        if auto:
+            grund = self._hub_reason(runde, lead, weitere)
+        self.emit({"typ": "plan", "kategorie": runde["kategorie"], "themen": runde["themen"], "lead": lead, "weitere": weitere, "hub": runde.get("hub"),
                    "meldungen": bids, "grund": grund + self._hint(runde) + self._price(runde, [lead, *weitere], gemeinsam and weitere)})
         if self.stop.is_set():
             pass
@@ -561,6 +705,8 @@ class Coordinator:
                 self._contribute(ki, runde, "haupt", nr)
             if not self.stop.is_set() and runde["beitraege"]:
                 self._parallel(weitere, runde, "ergaenzung", nr)
+            if (l := runde.get("lernen")) and (b := runde["beitraege"].get(l["ki"])):
+                self.store.goal_learning(runde["ziel"][0], l["anteil"] * self.real(l["ki"], b.get("kosten", 0)))
         if runde["lernt"]:
             self.person.themen(self.store.topic_history())
         self._finish()
@@ -723,6 +869,16 @@ class Coordinator:
     @staticmethod
     def _questions(b):
         return "eine Frage" if b["fragen"] < 1.15 else f"{b['fragen']:.1f} Fragen".replace(".", ",")
+
+    def _hub_reason(self, runde, lead, weitere):
+        n, b = self.namen, runde["meldungen"][lead]
+        if b.get("wunsch") and lead in b["wunsch"]:
+            return f"Auf deinen Wunsch: {', '.join(n[k] for k in [lead, *weitere])}."
+        if runde.get("lernen"):
+            return (f"Lernphase: {n[lead]} ist im Bereich {runde['kategorie']} noch wenig erprobt und übernimmt. "
+                    "Klick am Ende auf „Ziel erreicht“ oder „Aufgegeben“, damit der Hub daraus lernt.")
+        return (f"{n[lead]} übernimmt" + (f", {' und '.join(n[k] for k in weitere)} {'ergänzen' if len(weitere) > 1 else 'ergänzt'}" if weitere else "")
+                + f". Bis zum Ziel voraussichtlich {cents(b['zielkosten'])}, der günstigste erwartete Weg.")
 
     def _reason(self, bids, lead):
         n, b = self.namen, bids[lead]

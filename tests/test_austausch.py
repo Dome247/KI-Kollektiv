@@ -111,7 +111,7 @@ def test_thinking_depth_reaches_the_model_and_the_estimate():
     for t in ("schnell", "normal", "gruendlich"):
         co.rounds.clear()
         co.last_used.clear()
-        co.store.usual_output = lambda *x: None
+        co.store.usual_output = lambda ki, geplant: geplant
         co.ask("Frage", "sparsam", tiefe=t)
         kosten.append(plan(ev)["meldungen"]["claude"]["kosten"])
     assert a.tiefen == ["low", "medium", "high"] and kosten == sorted(set(kosten))

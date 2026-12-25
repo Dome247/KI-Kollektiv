@@ -21,27 +21,28 @@
 <p id="demo" hidden>Demo ohne echte KI, Kosten und Tokens sind Beispielwerte. Richte in den Einstellungen mindestens einen Zugang ein.</p>
 <p id="hinweis" class="fehler" role="alert"></p>
 <div id="koepfe" class="spalten"></div>
-<main id="verlauf"><p id="leer">Stell eine Frage. Alle drei melden sich kurz, und nur wer etwas beizutragen hat, arbeitet.</p></main>
+<main id="verlauf"><p id="leer">Stell eine Frage. Die App gibt sie an die KI, die damit am günstigsten ans Ziel führt.</p></main>
 <form id="eingabe">
   <div id="zielstand" role="status"></div>
   <div id="anhaenge" role="status"></div>
   <input id="datei" type="file" multiple hidden accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.json,.html,.css,.js,.py,.log,.xml">
+  <textarea id="frage" rows="2" placeholder="Frage an das Kollektiv" aria-label="Frage"></textarea>
+  <button id="senden" class="haupt">Fragen</button>
+  <button id="stopp" type="button" hidden>Stopp</button>
   <button id="b-datei" type="button" title="Foto, PDF, Word, Excel oder Textdatei anhängen. Du kannst Dateien auch ins Fenster ziehen oder Bilder mit Strg+V einfügen.">Anhängen</button>
   <button id="b-ordner" type="button" title="Gib einen Ordner frei. Die KIs dürfen Dateien darin lesen und Änderungen vorschlagen. Geändert wird erst, wenn du zustimmst. Dazu entsteht im Ordner ein Wissensgraph, damit die KIs weniger lesen müssen.">Ordner</button>
-  <textarea id="frage" rows="2" placeholder="Frage an das Kollektiv" aria-label="Frage"></textarea>
   <fieldset>
     <legend>Wer arbeitet?</legend>
+    <label title="Die App verteilt deine Anfrage selbst. Eine kleine KI ordnet sie ein, dann bekommt sie, wer am günstigsten ans Ziel führt. Andere helfen nur, wenn es sich rechnet"><input type="radio" name="modus" value="auto" checked>Automatisch</label>
     <label title="Zeigt nur, welche KI sich lohnt. Es antwortet noch niemand"><input type="radio" name="modus" value="empfehlung">Empfehlung</label>
     <label title="Nur die am besten passende KI antwortet"><input type="radio" name="modus" value="sparsam">Sparsam</label>
-    <label title="Eine KI antwortet, die anderen ergänzen nur, was fehlt"><input type="radio" name="modus" value="team" checked>Team</label>
+    <label title="Eine KI antwortet, die anderen ergänzen nur, was fehlt"><input type="radio" name="modus" value="team">Team</label>
     <label title="Alle antworten, lesen sich gegenseitig, verbessern Fehler und schreiben ein gemeinsames Ergebnis. Kostet am meisten"><input type="radio" name="modus" value="gemeinsam">Gemeinsam</label>
     <label title="Alle antworten unabhängig voneinander, gut zum Vergleichen"><input type="radio" name="modus" value="alle">Alle</label>
   </fieldset>
   <label class="feld-klein" title="Gründlich dauert länger und kostet mehr, hilft aber bei schwierigen Fragen">Nachdenken
     <select id="tiefe"><option value="schnell">Schnell</option><option value="normal" selected>Normal</option><option value="gruendlich">Gründlich</option></select></label>
   <label title="Passende Antworten aus früheren Gesprächen, die du als hilfreich bewertet hast, gehen an die KIs mit"><input id="frueher" type="checkbox" checked>Aus Früherem lernen</label>
-  <button id="senden" class="haupt">Fragen</button>
-  <button id="stopp" type="button" hidden>Stopp</button>
 </form>
 <dialog id="d-ich">
   <form method="dialog">

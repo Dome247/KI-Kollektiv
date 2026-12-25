@@ -1,4 +1,5 @@
 """Erfahrungsspeicher: Was hat welche KI beigetragen, und wie hilfreich war es?"""
+import json
 import re
 import sqlite3
 import threading
@@ -32,14 +33,18 @@ class Store:
             self._db.execute("CREATE TABLE IF NOT EXISTS themen (beitrag_id INTEGER, thema TEXT)")
             # Ein Ziel umfasst alle Fragen, bis der Mensch hat, was er wollte. status: offen, erreicht oder aufgegeben
             self._db.execute("CREATE TABLE IF NOT EXISTS ziele (id INTEGER PRIMARY KEY, zeit REAL, frage TEXT, runden INTEGER,"
-                             " modus TEXT, status TEXT)")
+                             " modus TEXT, status TEXT, allein TEXT, entwicklung REAL DEFAULT 0)")
+            if "allein" not in {r["name"] for r in self._db.execute("PRAGMA table_info(ziele)")}:
+                self._db.execute("ALTER TABLE ziele ADD COLUMN allein TEXT")
+            if "entwicklung" not in {r["name"] for r in self._db.execute("PRAGMA table_info(ziele)")}:
+                self._db.execute("ALTER TABLE ziele ADD COLUMN entwicklung REAL DEFAULT 0")
         self._upgrade(path)
 
     def _upgrade(self, path):
         """Ergänzt Spalten in älteren Dateien. Vorher wird eine Sicherung angelegt."""
         with self._lock:
             da = {r["name"] for r in self._db.execute("PRAGMA table_info(messungen)")}
-            neu = [s for s in ("abo INTEGER DEFAULT 0", "kategorie TEXT", "ziel INTEGER", "runde INTEGER") if s.split()[0] not in da]
+            neu = [s for s in ("abo INTEGER DEFAULT 0", "kategorie TEXT", "ziel INTEGER", "runde INTEGER", "geplant REAL") if s.split()[0] not in da]
             if not neu:
                 return
             if str(path) != ":memory:":
@@ -63,13 +68,13 @@ class Store:
             return cur.lastrowid
 
     def measure(self, ki, modell, art, ergebnis, u, sekunden, kosten, geschaetzt=False, beitrag_id=None,
-                abo=False, kategorie=None, ziel=None):
+                abo=False, kategorie=None, ziel=None, geplant=None):
         with self._lock, self._db:
             self._db.execute(
                 "INSERT INTO messungen (zeit, ki, modell, art, ergebnis, eingabe, cache, ausgabe, sekunden, kosten,"
-                " geschaetzt, beitrag_id, abo, kategorie, ziel, runde) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " geschaetzt, beitrag_id, abo, kategorie, ziel, runde, geplant) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (time.time(), ki, modell, art, ergebnis, u.eingabe + u.cache + u.cache_neu, u.cache, u.ausgabe,
-                 sekunden, kosten, int(geschaetzt), beitrag_id, int(abo), kategorie, *(ziel or (None, None))))
+                 sekunden, kosten, int(geschaetzt), beitrag_id, int(abo), kategorie, *(ziel or (None, None)), geplant))
 
     def list_value(self, ki, seit, abo=True):
         """Listenwert in Dollar, den die App seit diesem Zeitpunkt über das Abo oder die API verbraucht hat."""
@@ -88,6 +93,16 @@ class Store:
             self._db.execute("UPDATE ziele SET runden=runden+1, modus=CASE WHEN modus IS NULL OR modus=? THEN ? ELSE 'gemischt' END"
                              " WHERE id=?", (modus, modus, nr))
 
+    def goal_alone(self, nr, allein):
+        """Merkt sich die Schätzung, was das Ziel mit nur einer KI kosten würde: {ki: Euro}"""
+        with self._lock, self._db:
+            self._db.execute("UPDATE ziele SET allein=? WHERE id=?", (json.dumps(allein), nr))
+
+    def goal_learning(self, nr, euro):
+        """Mehrkosten, die nur entstanden sind, um Erfahrung zu sammeln."""
+        with self._lock, self._db:
+            self._db.execute("UPDATE ziele SET entwicklung=entwicklung+? WHERE id=?", (euro, nr))
+
     def end_goal(self, nr, status):
         if status not in ("offen", "erreicht", "aufgegeben"):
             raise ValueError("Unbekannter Stand.")
@@ -97,13 +112,18 @@ class Store:
     def goals(self, nr=None):
         """Ziele mit Listenwerten: kosten = [(ki, abo, Dollar)]. Neueste zuerst."""
         with self._lock:
-            out = [{**dict(r), "kosten": []} for r in self._db.execute(
+            out = [{**dict(r), "kosten": [], "hub": [], "dran": [], "allein": json.loads(r["allein"] or "{}")} for r in self._db.execute(
                 "SELECT * FROM ziele WHERE runden>0 AND (? IS NULL OR id=?) ORDER BY zeit DESC", (nr, nr))]
-            je = {z["id"]: z["kosten"] for z in out}
-            for r in self._db.execute("SELECT ziel, ki, abo, SUM(kosten) k FROM messungen WHERE ziel IS NOT NULL"
+            je = {z["id"]: z for z in out}
+            for r in self._db.execute("SELECT ziel, ki, abo, SUM(kosten) k, TOTAL(CASE WHEN art='meldung' THEN kosten END) h FROM messungen WHERE ziel IS NOT NULL"
                                       " AND (? IS NULL OR ziel=?) GROUP BY ziel, ki, abo", (nr, nr)):
                 if r["ziel"] in je:
-                    je[r["ziel"]].append((r["ki"], r["abo"], r["k"]))
+                    je[r["ziel"]]["kosten"].append((r["ki"], r["abo"], r["k"]))
+                    je[r["ziel"]]["hub"].append((r["ki"], r["abo"], r["h"]))
+            for r in self._db.execute("SELECT DISTINCT ziel, ki FROM messungen WHERE ziel IS NOT NULL AND art!='meldung' AND ergebnis='ok'"
+                                      " AND (? IS NULL OR ziel=?)", (nr, nr)):
+                if r["ziel"] in je:
+                    je[r["ziel"]]["dran"].append(r["ki"])
         return out
 
     def goal_attempts(self):
@@ -263,6 +283,12 @@ class Store:
         return {"ki": {r["ki"]: r for r in je_ki}, "bereich": je_bereich, "gesamt": gesamt,
                 "abstimmung": abstimmung, "summen": summen}
 
+    def bid_cost(self, ki):
+        """Üblicher Listenwert einer Einschätzung, None ohne Erfahrung."""
+        with self._lock:
+            return self._db.execute("SELECT AVG(kosten) FROM (SELECT kosten FROM messungen WHERE ki=? AND art='meldung'"
+                                    " AND ergebnis='ok' ORDER BY id DESC LIMIT 20)", (ki,)).fetchone()[0]
+
     def usual_base(self, ki, modell):
         """Was der Zugang selbst jedes Mal mitschickt: (Tokens, Anteil aus dem Cache). Die kürzeste letzte Frage zeigt es."""
         with self._lock:
@@ -272,10 +298,13 @@ class Store:
                 (ki, modell)).fetchone()
         return (r["e"], r["c"] / r["s"]) if r["n"] >= 3 and r["s"] else (0, 0)
 
-    def usual_output(self, ki, rolle):
-        """Durchschnittlich verbrauchte Ausgabe-Tokens (ab 3 Beiträgen), sonst None."""
+    def usual_output(self, ki, geplant):
+        """Ausgabe-Tokens für eine Antwort dieser geschätzten Länge, samt Nachdenken.
+
+        Gelernt wird das Verhältnis von tatsächlicher zu geschätzter Länge. Ein bloßer Durchschnitt würde kurze Fragen nach
+        langen Aufgaben viel zu teuer erscheinen lassen. Vorab gilt ein grober Startwert, DeepSeek denkt lange nach."""
         with self._lock:
             r = self._db.execute(
-                "SELECT COUNT(*) n, AVG(ausgabe_tokens) a FROM (SELECT ausgabe_tokens FROM beitraege"
-                " WHERE ki=? AND rolle=? AND kategorie!='Bilder' ORDER BY id DESC LIMIT 20)", (ki, rolle)).fetchone()
-        return r["a"] if r["n"] >= 3 else None
+                "SELECT TOTAL(ausgabe) a, TOTAL(geplant) g FROM (SELECT ausgabe, geplant FROM messungen WHERE ki=? AND art='haupt'"
+                " AND ergebnis='ok' AND geschaetzt=0 AND geplant>0 ORDER BY id DESC LIMIT 20)", (ki,)).fetchone()
+        return geplant * (600 * {"deepseek": 4}.get(ki, 1) + r["a"]) / (600 + r["g"])
