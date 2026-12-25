@@ -114,3 +114,4 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 td { font-variant-numeric: tabular-nums; } td small { color: var(--leise); }
 .zugang { border-top: 1px solid var(--linie); padding: 12px 0; } .zugang h3 { margin: 0 0 6px; } .zugang p { margin: 6px 0; } .zugang p:empty { display: none; }
 .zugang .abo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .zugang .abo input { accent-color: var(--wasser); margin: 0 5px 0 0; } .zugang .abo p { flex: 1 1 100%; margin: 0; } .zugang details { margin-top: 10px; } .zugang summary { cursor: pointer; color: var(--leise); } .zugang details[open] summary { margin-bottom: 8px; }
+.abopreis { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: .4rem 0; }

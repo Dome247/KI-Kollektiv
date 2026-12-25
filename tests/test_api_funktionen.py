@@ -8,6 +8,7 @@ import pytest
 
 from test_bilder_web import plan
 from test_kollektiv import CFG, ClaudeProvider, OpenAIStyleProvider, ProviderError, Usage, bid, ends, setup
+from kollektiv.kosten import EURO_JE_DOLLAR
 from kollektiv.anbieter import cost, demo_png
 
 URL = "https://example.org/a"
@@ -125,8 +126,8 @@ def test_openai_draws_and_edits_with_exact_price(anbieter):
     co.ask("Male ein Glas", "sparsam")
     e = ends(ev)["chatgpt"]
     assert e["fehler"] is None and len(e["bilder"]) == 1 and not e["geschaetzt"]
-    assert e["kosten"] == pytest.approx((100 * 5 + 1000 * 8 + 400 * 30) / 1e6) and e["ausgabe"] == 400
-    assert "Voraussichtlich etwa 1,4 US-Cent." in plan(ev)["grund"]
+    assert e["kosten"] == pytest.approx((100 * 5 + 1000 * 8 + 400 * 30) / 1e6 * EURO_JE_DOLLAR) and e["ausgabe"] == 400
+    assert "Voraussichtlich etwa 1,3 Cent." in plan(ev)["grund"]
     co.ask("Mach es blauer", "sparsam")
     assert [p.split("/")[-1] for p, _ in seen] == ["generations", "edits"]
     assert demo_png() in seen[1][1] and "Male ein Glas".encode() in seen[1][1]
@@ -153,7 +154,7 @@ def test_stopped_drawing_is_counted_as_paid():
     co.stop.clear()
     co.ask("Male", "sparsam")
     e = ends(ev)["chatgpt"]
-    assert e["abgebrochen"] and e["geschaetzt"] and e["kosten"] == CFG["chatgpt"]["bild"]["kosten"]
+    assert e["abgebrochen"] and e["geschaetzt"] and e["kosten"] == CFG["chatgpt"]["bild"]["kosten"] * EURO_JE_DOLLAR
 
 
 def test_deepseek_searches_without_extra_fee(anbieter):

@@ -14,6 +14,7 @@ from . import arbeitsordner, dateien as dateibau
 from . import person, wissen
 from .anhang import als_prompt, als_uebersicht
 from .anbieter import KATEGORIEN, ProviderError, Usage, cost, explain
+from .kosten import Kosten
 from .kompetenz import add_scores, expected_quality, supplement_rate
 
 # Die Stellschrauben fürs Lernen (TOLERANZ, NEUGIER, ...) stehen in kompetenz.py.
@@ -87,8 +88,9 @@ def recommend(bids):
 
 
 def cents(kosten):
+    """kosten in Euro"""
     c = kosten * 100
-    return "unter 0,01 US-Cent" if c < .01 else f"etwa {c:.{1 if c >= 1 else 2}f} US-Cent".replace(".", ",")
+    return "unter 0,01 Cent" if c < .01 else f"etwa {c:.{1 if c >= 1 else 2}f} Cent".replace(".", ",")
 
 
 def profile_text(profile, namen):
@@ -99,9 +101,10 @@ def profile_text(profile, namen):
 
 
 class Coordinator:
-    def __init__(self, providers, config, store, emit, gemeinschaft=None, ablage=None):
+    def __init__(self, providers, config, store, emit, gemeinschaft=None, ablage=None, kosten=None):
         self.providers, self.config, self.store, self.emit = providers, config, store, emit
         self.gemeinschaft = gemeinschaft
+        self.kosten = kosten or Kosten()
         self.ablage = Path(ablage or tempfile.mkdtemp(prefix="ki-kollektiv-"))  # für erzeugte Bilder
         self.kann = {k: getattr(p, "kann", set()) for k, p in providers.items()}
         self.namen = {k: config[k]["name"] for k in providers}
@@ -111,6 +114,10 @@ class Coordinator:
         self.rounds = []
         self.last_used = {}
         self.stop = threading.Event()
+
+    def real(self, ki, listenwert):
+        """Listenwert in Dollar -> echte Kosten in Euro"""
+        return listenwert * self.kosten.faktor(ki, self.providers.get(ki))
 
     # ---------- Verlauf ----------
     def history(self, before=None):
@@ -189,18 +196,18 @@ class Coordinator:
         return bid, kosten
 
     def estimate(self, ki, bid, frage, bild=False, web=False):
-        """Grenzkosten: Wer den Verlauf noch im Cache hat, 'steht schon neben dem Wasserhahn'."""
+        """Grenzkosten: Wer den Verlauf noch im Cache hat, 'steht schon neben dem Wasserhahn'. In Euro."""
         verlauf = sum(len(m["content"]) for m in self.history(len(self.rounds) - 1)) // 4
         warm = time.time() - self.last_used.get(ki, 0) < CACHE_SEKUNDEN
         runde = self.rounds[-1]
         if bild and "bilder" in self.kann[ki]:
-            return self._image_price(ki)
+            return self.real(ki, self._image_price(ki))
         web = web and "web" in self.kann[ki]
         neu = SUCH_TOKENS * web + (len(runde.get("prompt", frage)) + len(runde.get("ich", ("",))[0])) // 4 + 200 + BILD_TOKENS * len(runde.get("sehen", []))
         u = Usage(eingabe=neu + (0 if warm else verlauf), cache=verlauf if warm else 0,
                   ausgabe=int((self.store.usual_output(ki, "haupt") or bid["antwort_tokens"])
                               * TIEFE_FAKTOR[runde.get("tiefe", "normal")]))
-        return cost(self.config[ki], "antwort", u) + SUCHEN * web * self.config[ki].get("suche", {}).get("kosten", 0)
+        return self.real(ki, cost(self.config[ki], "antwort", u) + SUCHEN * web * self.config[ki].get("suche", {}).get("kosten", 0))
 
     def _image_price(self, ki):
         return getattr(self.providers[ki], "bildpreis", None) or self.config[ki].get("bild", {}).get("kosten", 0)
@@ -377,7 +384,7 @@ class Coordinator:
         ergebnis = "fehler" if fehler else "abgebrochen" if abgebrochen else "nichts" if nichts else "ok"
         self.store.measure(ki, self.config[ki]["antwort"]["modell"], rolle, ergebnis, u, sekunden, kosten,
                            not verbrauch, beitrag_id, ki in self.abo, runde["kategorie"])
-        self.emit({"typ": "ende", "ki": ki, "rolle": rolle, "id": beitrag_id, "kosten": kosten, "text": anzeige, "dateien": gebaut,
+        self.emit({"typ": "ende", "ki": ki, "rolle": rolle, "id": beitrag_id, "kosten": self.real(ki, kosten), "text": anzeige, "dateien": gebaut,
                    "gemerkt": gemerkt, "ich_neu": ueber_dich[0], "ich_vorbei": ueber_dich[1], "aenderungen": [a.anzeige() for a in aenderungen],
                    "geschaetzt": not verbrauch or (bool(dateien) and u.fest is None) or (web and ki in self.abo), "bilder": dateien,
                    "eingabe": u.eingabe + u.cache + u.cache_neu, "cache": u.cache, "ausgabe": u.ausgabe,
@@ -409,7 +416,7 @@ class Coordinator:
                 try:
                     bid, kosten = job.result()
                     runde["meldungen"][ki] = bid
-                    self.emit({"typ": "meldungskosten", "ki": ki, "kosten": kosten, "abo": ki in self.abo})
+                    self.emit({"typ": "meldungskosten", "ki": ki, "kosten": self.real(ki, kosten), "abo": ki in self.abo})
                 except Exception as e:
                     self.emit({"typ": "ende", "ki": ki, "id": None, "kosten": 0, "fehler": explain(e)})
         bids = runde["meldungen"]
@@ -557,9 +564,7 @@ class Coordinator:
         """Was deutlich mehr kostet als eine einfache Antwort, zeigt den Preis, bevor es losgeht."""
         if not runde["bild"] and not runde["web"] and not gemeinsam:
             return ""
-        bezahlt = [k for k in kis if k not in self.abo]
-        rest = "." if len(bezahlt) == len(kis) else ", der Rest läuft über dein Abo." if bezahlt else ", über dein Abo ohne Aufpreis."
-        kis = bezahlt or kis
+        rest = ", Abos anteilig gerechnet." if self.abo & set(kis) else "."
         kosten = sum(runde["meldungen"][k]["kosten"] for k in kis)
         if gemeinsam:  # Annahme: gegenseitiges Lesen kostet halb so viel wie die Antworten, dazu das Ergebnis.
             kosten = 1.5 * kosten + max(runde["meldungen"][k]["kosten"] for k in kis)

@@ -86,6 +86,7 @@ die anderen KIs. Wer das nicht möchte, nimmt das Häkchen vor dem Fragen heraus
 - `kollektiv/koordinator.py`: Ablauf einer Runde
 - `kollektiv/dateien.py`: baut Excel, Word und PDF aus dem Text einer KI
 - `kollektiv/anbieter.py`: Verbindung zu den Anbietern
+- `kollektiv/kosten.py`: Realkosten in Euro aus Listenwert und Wechselkurs, bei Abos aus Monatspreis und Wochenkontingent
 - `kollektiv/arbeitsordner.py`: freigegebener Ordner, Lesen, Änderungsvorschläge, Rückgängig
 - `kollektiv/wissen.py`: Wissensgraph des Arbeitsordners, Auswahl für Fragen, Zusammenführen
 - `kollektiv/person.py`: Wissensgraph über den Menschen, Auffrischen, Verblassen, Ablösen

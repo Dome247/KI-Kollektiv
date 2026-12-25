@@ -230,6 +230,12 @@ class OpenAIStyleProvider:
         self.client = openai.OpenAI(api_key=key, base_url="https://api.deepseek.com" if deepseek
                                     else "https://api.openai.com/v1")
 
+    def guthaben(self):
+        """Echtes Restguthaben in Dollar, nur DeepSeek verrät es."""
+        if self.deepseek:
+            infos = self.client.with_options(timeout=10).get("/user/balance", cast_to=object).get("balance_infos") or []
+            return next((float(x["total_balance"]) for x in infos if x.get("currency") == "USD"), None)
+
     @staticmethod
     def _usage(u):
         details = getattr(u, "prompt_tokens_details", None)

@@ -164,23 +164,20 @@ def test_usage_report():
     assert 0 < r["abstimmung"] < r["gesamt"] and r["gesamt"] - r["abstimmung"] == pytest.approx(.0048)
 
 
-def test_usage_separates_api_and_subscription_per_call():
+def test_usage_counts_api_by_rate_and_subscription_by_share():
     store = Store(":memory:")
-    assert store.usage(CFG)["summen"] == []
+    faktor = {"claude": .01, "deepseek": .9}.get
+    assert store.usage(CFG, faktor, lambda ki: .9)["summen"] == []
     store.measure("claude", "m", "haupt", "ok", Usage(), 1, 10, abo=True)
     store.measure("claude", "m", "meldung", "ok", Usage(), 1, .4, abo=True)
-    report = store.usage(CFG)
-    assert report["gesamt"] == report["abstimmung"] == 0
     store.measure("claude", "m", "haupt", "ok", Usage(), 1, .5)
-    store.measure("deepseek", "m", "meldung", "ok", Usage(), 1, .01)
     store.measure("deepseek", "m", "ergaenzung", "nichts", Usage(), 1, .02)
-    report = store.usage(CFG)
-    assert report["gesamt"] == pytest.approx(.53)
-    assert report["abstimmung"] == pytest.approx(.03)
-    rows = {r["ki"]: r for r in report["summen"]}
-    assert rows["claude"]["listenwert"] == pytest.approx(10.4)
-    assert rows["claude"]["api"] == pytest.approx(.5)
-    assert rows["deepseek"]["api"] == pytest.approx(.03)
+    report = store.usage(CFG, faktor, lambda ki: .9)
+    rows = {r["ki"]: r["real"] for r in report["summen"]}
+    assert rows["claude"] == pytest.approx(10.4 * .01 + .5 * .9) and rows["deepseek"] == pytest.approx(.018)
+    assert report["gesamt"] == pytest.approx(sum(rows.values()))
+    assert report["abstimmung"] == pytest.approx(.004 + .018)
+    assert store.list_value("claude", 0) == pytest.approx(10.4) and store.list_value("claude", 9e12) == 0
 
 
 def test_old_database_gets_new_column(tmp_path):

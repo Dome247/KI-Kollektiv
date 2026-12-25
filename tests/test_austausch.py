@@ -165,11 +165,11 @@ def test_file_in_a_round_is_offered_and_stays_changeable():
     assert "Strom;60.5" in co.history()[1]["content"]
 
 
-def test_price_counts_only_what_is_really_paid():
+def test_price_counts_subscriptions_by_share():
     a, b = Redet("A"), Redet("B")
     a.abo = True
     co, ev = setup(claude=a, deepseek=b)
     co.ask("Frage", "gemeinsam")
-    k = plan(ev)["meldungen"]["deepseek"]["kosten"]
+    k = [b["kosten"] for b in plan(ev)["meldungen"].values()]
     from kollektiv.koordinator import cents
-    assert f"{cents(2.5 * k)}, der Rest läuft über dein Abo." in plan(ev)["grund"]
+    assert f"{cents(1.5 * sum(k) + max(k))}, Abos anteilig gerechnet." in plan(ev)["grund"]

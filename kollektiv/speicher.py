@@ -68,6 +68,11 @@ class Store:
                 (time.time(), ki, modell, art, ergebnis, u.eingabe + u.cache + u.cache_neu, u.cache, u.ausgabe,
                  sekunden, kosten, int(geschaetzt), beitrag_id, int(abo), kategorie))
 
+    def list_value(self, ki, seit, abo=True):
+        """Listenwert in Dollar, den die App seit diesem Zeitpunkt über das Abo oder die API verbraucht hat."""
+        with self._lock:
+            return self._db.execute("SELECT TOTAL(kosten) FROM messungen WHERE ki=? AND abo=? AND zeit>=?", (ki, int(abo), seit)).fetchone()[0]
+
     def rate(self, beitrag_id, wert):
         if wert not in (0, 1, None):
             raise ValueError("Bewertung muss 0, 1 oder None sein")
@@ -169,8 +174,10 @@ class Store:
                 "n": r["n"], "quote": round(r["quote"]), "selbst": round(r["selbst"])}
         return out
 
-    def usage(self, config):
-        """Durchschnittswerte je KI und Bereich, plus Anteil der Abstimmung an den Gesamtkosten."""
+    def usage(self, config, faktor=lambda ki: 1, dollar=lambda ki: 1):
+        """Durchschnittswerte je KI und Bereich, plus Anteil der Abstimmung an den Gesamtkosten.
+
+        faktor(ki): Euro je Dollar Listenwert beim jetzigen Zugang, dollar(ki): dasselbe für API-Aufrufe."""
         ok = "FROM messungen m LEFT JOIN beitraege b ON b.id=m.beitrag_id WHERE m.art!='meldung' AND m.ergebnis='ok'"
         werte = ("m.ki, COUNT(*) n, AVG(m.eingabe) eingabe, AVG(m.cache) cache, AVG(m.ausgabe) ausgabe,"
                  " AVG(m.sekunden) sekunden, AVG(m.kosten) kosten")
@@ -183,17 +190,23 @@ class Store:
             summen = [dict(r) for r in self._db.execute(
                 "SELECT ki, TOTAL(CASE WHEN abo=0 THEN kosten END) api,"
                 " TOTAL(CASE WHEN abo=1 THEN kosten END) listenwert,"
-                " TOTAL(CASE WHEN abo=0 AND (art='meldung' OR ergebnis='nichts') THEN kosten END) abstimmung"
+                " TOTAL(CASE WHEN abo=0 AND (art='meldung' OR ergebnis='nichts') THEN kosten END) abstimmung,"
+                " TOTAL(CASE WHEN abo=1 AND (art='meldung' OR ergebnis='nichts') THEN kosten END) abstimmung_abo"
                 " FROM messungen GROUP BY ki ORDER BY ki")]
-        gesamt = sum(r["api"] for r in summen)
-        abstimmung = sum(r["abstimmung"] for r in summen)
+        for r in summen:
+            r["real"] = r["api"] * dollar(r["ki"]) + r["listenwert"] * faktor(r["ki"])
+        gesamt = sum(r["real"] for r in summen)
+        abstimmung = sum(r["abstimmung"] * dollar(r["ki"]) + r["abstimmung_abo"] * faktor(r["ki"]) for r in summen)
+        for r in je_bereich:
+            r["kosten"] *= faktor(r["ki"])
         for r in je_ki:
+            r["kosten"] *= faktor(r["ki"])
             p = config[r["ki"]]["antwort"]
             schreiben = r["ausgabe"] * p["ausgabe"]
             lesen = (r["eingabe"] - r["cache"]) * p["eingabe"] + r["cache"] * p["cache"]
             r["schreibanteil"] = round(100 * schreiben / (schreiben + lesen)) if schreiben + lesen else 0
             # Auch nicht hilfreiche Beiträge haben gekostet, deshalb alle bewerteten durch die hilfreichen.
-            r["je_hilfreich"] = r["kosten_bewertet"] / r["hilfreich"] if r["hilfreich"] else None
+            r["je_hilfreich"] = r["kosten_bewertet"] * faktor(r["ki"]) / r["hilfreich"] if r["hilfreich"] else None
         return {"ki": {r["ki"]: r for r in je_ki}, "bereich": je_bereich, "gesamt": gesamt,
                 "abstimmung": abstimmung, "summen": summen}
 

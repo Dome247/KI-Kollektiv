@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import uuid
 import webbrowser
 from pathlib import Path
@@ -22,6 +23,7 @@ from kollektiv import profil
 from kollektiv.arbeitsordner import Arbeitsordner
 from kollektiv.dateien import clean_name
 from kollektiv.gemeinschaft import Gemeinschaft
+from kollektiv.kosten import WOCHE, Kosten
 from kollektiv.koordinator import TIEFE, Coordinator
 from kollektiv.person import Person
 from kollektiv.speicher import Store
@@ -34,6 +36,7 @@ except ModuleNotFoundError:
 BASE = Path(__file__).resolve().parent
 DIENST = "KI-Kollektiv"
 MAX_ANHAENGE = 5
+MESSBAR = .005  # Dollar Listenwert. Eine bloße Meldung lohnt keine Messung.
 MODI = {"empfehlung", "sparsam", "team", "gemeinsam", "alle"}
 ORIGINAL = {"claude": "https://claude.ai/new", "chatgpt": "https://chatgpt.com/", "deepseek": "https://chat.deepseek.com/"}
 
@@ -85,7 +88,8 @@ class Api:
         self._active = list(providers)
         self._gem = Gemeinschaft(BASE / "gemeinschaft", self._ordner, self._config)
         self._co = Coordinator(providers, self._config, store, self._events.put, self._gem,
-                               None if self._demo else self._ordner / "bilder")
+                               None if self._demo else self._ordner / "bilder",
+                               Kosten(None if self._demo else self._ordner / "kontingent.json"))
         self._co.ordner = self._arbeit
         self._co.person = Person(None if self._demo else self._ordner / "ich.json")
         self._co.person.themen(store.topic_history())
@@ -95,14 +99,42 @@ class Api:
             return {"fehler": "Es läuft noch eine Runde."}
 
         def work():
+            co, beginn, runde = self._co, time.time(), {}
+            for ki in co.abo:
+                self._still(getattr(co.providers[ki], "messbeginn", None))
             try:
                 fn(*args)
             except Exception as e:
                 self._events.put({"typ": "fertig", "grund": explain(e)})
             finally:
+                for ki in co.abo:
+                    if (wert := co.store.list_value(ki, beginn)) > MESSBAR and (vorher := self._still(getattr(co.providers[ki], "anfang", None))):
+                        runde[ki] = vorher, wert
                 self._busy.release()
+            self._kontingente(co, runde)
         threading.Thread(target=work, daemon=True).start()
         return {}
+
+    @staticmethod
+    def _still(fn, *args):
+        """Eine Messung darf nie eine Antwort stören. Ohne neuen Stand gilt der letzte weiter."""
+        try:
+            return fn(*args) if fn else None
+        except Exception:
+            return None
+
+    def _kontingente(self, co=None, runde=None):
+        """Liest den Stand der Wochenkontingente und das DeepSeek-Guthaben. runde: {ki: (Stand vorher, Listenwert)}"""
+        co = co or self._co
+        for ki, p in co.providers.items():
+            if ki in co.abo:
+                gemessen = (runde or {}).get(ki)
+                if stand := self._still(p.kontingent, *([True] if gemessen else [])):
+                    co.kosten.melde(ki, stand, co.store.list_value(ki, stand["bis"] - WOCHE), p)
+                    if gemessen:
+                        co.kosten.runde(ki, gemessen[0], stand, gemessen[1], p)
+            elif (rest := self._still(getattr(p, "guthaben", None))) is not None:
+                co.kosten.guthaben(ki, rest, co.store.list_value(ki, 0, abo=False))
 
     def status(self):
         return {"demo": self._demo, "aktiv": self._active, "abo": self._abos(), "schluessel": list(self._keys()),
@@ -124,7 +156,27 @@ class Api:
         return {}
 
     def verbrauch(self):
-        return {**self._co.store.usage(self._config), "preise": {k: c["antwort"] for k, c in self._config.items()}}
+        self._kontingente()
+        co, k = self._co, self._co.kosten
+        abos = {ki: {"monat": k.monat(ki), "woche": k.woche(ki), "bonus": k.bonus(ki, co.providers[ki]), "prozent": k.d["stand"].get(ki, {}).get("prozent")
+                     if k.d["stand"].get(ki, {}).get("bis", 0) > time.time() else None} for ki in co.abo}
+        return {**co.store.usage(self._config, lambda ki: k.faktor(ki, co.providers.get(ki)), k.faktor), "abos": abos,
+                "gemessen": [ki for ki, p in co.providers.items() if k.gemessen(ki, p)],
+                "guthaben": {ki: g["stand"] for ki, g in k.d["guthaben"].items() if ki in co.providers}, "preise": {k: c["antwort"] for k, c in self._config.items()}}
+
+    def abopreis(self, ki, monat):
+        if ki not in self._co.abo:
+            return {"fehler": "Für diese KI ist kein Abo eingerichtet."}
+        try:
+            self._co.kosten.preis(ki, str(monat).replace(",", "."))
+            return {}
+        except ValueError as e:
+            return {"fehler": str(e) if str(e).startswith("Bitte") else "Bitte gib eine Zahl ein, zum Beispiel 20."}
+
+    def abobonus(self, ki, an):
+        if ki in self._co.abo:
+            self._co.kosten.setze_bonus(ki, bool(an))
+        return {}
 
     # ---------- Anhänge ----------
     def anhaengen(self, name, inhalt):
@@ -336,7 +388,10 @@ class Api:
             return {"fehler": "Das Speichern hat nicht geklappt."}
 
     def graph(self):
-        return self._co.store.graph()
+        g = self._co.store.graph()
+        for w in g["werte"]:
+            w["kosten"] = self._co.real(w["ki"], w["kosten"])
+        return g
 
     # ---------- Gemeinschaft ----------
     def gemeinschaft(self):

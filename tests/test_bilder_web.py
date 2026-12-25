@@ -31,7 +31,7 @@ def test_only_capable_ai_draws_and_follow_up_gets_the_image():
     co.ask("Male ein Glas", "team")
     e = ends(ev)["chatgpt"]
     assert plan(ev)["lead"] == "chatgpt" and not c.calls and len(e["bilder"]) == 1 and e["geschaetzt"]
-    assert (co.ablage / e["bilder"][0]).read_bytes() == demo_png() and e["kosten"] > CFG["chatgpt"]["bild"]["kosten"]
+    assert (co.ablage / e["bilder"][0]).read_bytes() == demo_png() and e["kosten"] > .9 * CFG["chatgpt"]["bild"]["kosten"]
     co.ask("Mach es blauer", "sparsam")
     assert g.vorlagen == [[], [co.ablage / e["bilder"][0]]]
     assert "Bild erzeugt" in g.calls[1][0][1]["content"]

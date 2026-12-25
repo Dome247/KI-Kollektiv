@@ -34,15 +34,16 @@ function markdown(ziel, text) {
     inline(absatz, z);
   }
 }
+const euro = x => x.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " €";
 const dollar = x => x.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 4 }) + " $";
 const zahl = (x, n = 0) => x.toLocaleString("de-DE", { minimumFractionDigits: n, maximumFractionDigits: n });
 function messwerte(e) {
   const ca = e.geschaetzt ? "ca. " : "", s = el("span", "kosten",
-    `${e.abo ? "Abo, Listenwert " : ""}${ca}${dollar(e.kosten)}, ${ca}${zahl(e.eingabe + e.ausgabe)} Tokens, ${zahl(e.sekunden, 1)} s`);
+    `${e.abo ? "Abo anteilig " : ""}${ca}${euro(e.kosten)}, ${ca}${zahl(e.eingabe + e.ausgabe)} Tokens, ${zahl(e.sekunden, 1)} s`);
   s.title = `Gelesen: ${zahl(e.eingabe)} Tokens, davon ${zahl(e.cache)} aus dem Cache\nGeschrieben (samt Nachdenken): ${zahl(e.ausgabe)} Tokens`;
   return s;
 }
-function buche(x) { summe += x; $("summe").textContent = dollar(summe); }
+function buche(x) { summe += x; $("summe").textContent = euro(summe); }
 
 async function lade() {
   status = await pywebview.api.status();
@@ -327,12 +328,12 @@ function bewertung(id) {
 }
 
 const REAKTION = {
-  meldungskosten: e => { if (!e.abo) buche(e.kosten); },
+  meldungskosten: e => buche(e.kosten),
   plan: e => {
     runde.plan.textContent = `${[e.kategorie, ...e.themen].join(", ")}. ${e.grund}`;
     for (const [k, b] of Object.entries(e.meldungen)) {
       const c = runde.karten[k], rat = e.modus === "empfehlung", dran = !rat && (k === e.lead || e.weitere.includes(k));
-      c.meldung.textContent = `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %${rat ? `, etwa ${dollar(b.kosten)}` : ""})`;
+      c.meldung.textContent = `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %${rat ? `, etwa ${euro(b.kosten)}` : ""})`;
       c.rolle.textContent = dran ? "Wartet" : b.beitragen ? "Hält sich zurück" : "Hat nichts beizutragen";
       c.meldung.title = `Selbst geschätzt: ${b.eignung} %\nMit Erfahrung aus Bewertungen: ${Math.round(b.qualitaet)} %\nAbzug für Aufwand, Bonus für Neugier: ergibt Nutzen ${Math.round(b.nutzen)}`;
       if (rat && k === e.lead) { c.rolle.textContent = "Empfohlen"; c.karte.className = "beitrag lead"; }
@@ -352,7 +353,7 @@ const REAKTION = {
     for (const n of e.nicht) c.gelesen.append(el("div", "", `Nicht gelesen: ${n}`));
   },
   ende: e => {
-    const c = ziel(e); if (!e.abo) buche(e.kosten);
+    const c = ziel(e); buche(e.kosten);
     if (e.fehler) { c.rolle.textContent = "Ausgefallen"; c.fehler.textContent = e.fehler; c.karte.className = c.basis + " still"; return; }
     if (e.nichts) { c.rolle.textContent = e.rolle === "pruefung" ? "Hat gelesen, nichts zu berichtigen" : "Hat nichts zu ergänzen"; c.inhalt.replaceChildren(); c.karte.className = c.basis + " still"; }
     else { c.rolle.textContent = c.titel + (e.abgebrochen ? " (abgebrochen)" : ""); c.text = e.text ?? c.text; markdown(c.inhalt, c.text);
@@ -528,7 +529,7 @@ function zeichneGraph(g) {
   return [bild, () => waehle(null)];
 }
 function details(g, o) {
-  const zeile = (name, w) => [name, w.bewertet ? `${w.hilfreich} von ${w.bewertet}` : "–", `${w.selbst} %`, dollar(w.kosten), w.tokens == null ? null : zahl(w.tokens), w.sekunden == null ? null : `${zahl(w.sekunden, 1)} s`];
+  const zeile = (name, w) => [name, w.bewertet ? `${w.hilfreich} von ${w.bewertet}` : "–", `${w.selbst} %`, euro(w.kosten), w.tokens == null ? null : zahl(w.tokens), w.sekunden == null ? null : `${zahl(w.sekunden, 1)} s`];
   const kopf = x => [x, "Hilfreich", "Selbst geschätzt", "Kosten", "Tokens", "Zeit"];
   const name = w => status.kis[w.ki].name;
   if (!o) return [el("h3", "", "Alle Bereiche"), tabelle(kopf("KI und Bereich"), g.werte.filter(w => w.art === "bereich").map(w => zeile(`${name(w)}, ${w.name}`, w)))];
@@ -580,30 +581,44 @@ function tabelle(kopf, zeilen) {
   for (const [name, ...zellen] of zeilen) { const z = t.insertRow(); z.append(el("th", "", name)); for (const x of zellen) z.insertCell().textContent = x ?? "–"; }
   return t;
 }
-$("b-verbrauch").onclick = async () => {
+async function zeigeVerbrauch() {
   const v = await pywebview.api.verbrauch(), namen = KIS.map(k => status.kis[k].name), w = f => KIS.map(k => v.ki[k] ? f(v.ki[k]) : null);
   const preis = k => `${zahl(v.preise[k].eingabe, 2)} / ${zahl(v.preise[k].ausgabe, 2)} $`;
+  const cent = x => `${zahl(100 * x, 2)} Cent`, punkt = k => v.abos[k] && v.abos[k].woche / 100;
   const teile = [tabelle(["Durchschnitt pro Antwort", ...namen], [
+    ["1 Prozentpunkt der Woche kostet", ...KIS.map(k => punkt(k) ? cent(punkt(k)) : null)],
+    ["Verbrauchte Prozentpunkte", ...KIS.map(k => punkt(k) && v.ki[k] ? zahl(v.ki[k].kosten / punkt(k), 3) : null)],
+    ["Kosten", ...w(x => cent(x.kosten))],
+    ["Grundlage", ...KIS.map(k => !v.ki[k] ? null : v.gemessen.includes(k) ? "gemessen" : punkt(k) ? "Schätzung" : "Listenpreis")],
     ["Antworten bisher", ...w(x => zahl(x.n))],
     ["Tokens gelesen", ...w(x => zahl(x.eingabe))],
     ["Tokens geschrieben, samt Nachdenken", ...w(x => zahl(x.ausgabe))],
-    ["Kosten", ...w(x => dollar(x.kosten))],
     ["Anteil fürs Schreiben", ...w(x => `${x.schreibanteil} %`)],
     ["Antwortzeit", ...w(x => `${zahl(x.sekunden, 1)} s`)],
-    ["Kosten je hilfreicher Antwort", ...w(x => x.je_hilfreich == null ? null : dollar(x.je_hilfreich))],
+    ["Kosten je hilfreicher Antwort", ...w(x => x.je_hilfreich == null ? null : cent(x.je_hilfreich))],
     ["Listenpreis je 1 Mio. Tokens, Lesen / Schreiben", ...KIS.map(preis)]])];
   const bereiche = [...new Set(v.bereich.map(x => x.kategorie))].sort();
   if (bereiche.length) teile.push(el("h3", "", "Nach Aufgabe: geschriebene Tokens und Kosten"), tabelle(["Bereich", ...namen],
-    bereiche.map(b => [b, ...KIS.map(k => { const x = v.bereich.find(y => y.ki === k && y.kategorie === b); return x ? `${zahl(x.ausgabe)}, ${dollar(x.kosten)}` : null; })])));
-  const listenwert = v.summen.reduce((summe, x) => summe + x.listenwert, 0);
-  teile.push(el("h3", "", "Alle bisherigen Aufrufe"),
-    tabelle(["Anbieter", "API-Kosten (geschätzt)", "Abo-Listenwert"],
-      [...v.summen.map(x => [status.kis[x.ki]?.name || x.ki, dollar(x.api), dollar(x.listenwert)]),
-       ["Insgesamt", dollar(v.gesamt), dollar(listenwert)]]));
-  if (v.gesamt > 0) teile.push(el("p", "", `Von den API-Kosten entfallen ${dollar(v.abstimmung)} (${zahl(100 * v.abstimmung / v.gesamt, 1)} %) auf Meldungen und Rückmeldungen ohne Ergänzung.`));
-  teile.push(el("p", "meldung", "Die Durchschnittswerte oben enthalten auch den Abo-Listenwert. Dieser fällt beim Abo nicht extra an. Ältere Aufrufe ohne Abo-Kennzeichnung zählen zur API."));
-  $("verbrauch").replaceChildren(...teile); $("d-verbrauch").showModal();
-};
+    bereiche.map(b => [b, ...KIS.map(k => { const x = v.bereich.find(y => y.ki === k && y.kategorie === b); return x ? `${zahl(x.ausgabe)}, ${cent(x.kosten)}` : null; })])));
+  const geld = x => zahl(x, 2) + " €", abo = k => v.abos[k];
+  const real = [el("h3", "", "Bisherige Realkosten"), tabelle(["KI", "Abrechnung", "Diese Woche verbraucht", "Kosten durch die App"],
+    [...v.summen.map(x => [status.kis[x.ki]?.name || x.ki, abo(x.ki) ? `Abo, ${geld(abo(x.ki).woche)} je Woche` : `nach Verbrauch${v.guthaben[x.ki] == null ? "" : `, noch ${zahl(v.guthaben[x.ki], 2)} $ Guthaben`}`,
+      abo(x.ki)?.prozent == null ? null : `${zahl(abo(x.ki).prozent)} %, also ${geld(abo(x.ki).prozent * abo(x.ki).bonus / 100 * abo(x.ki).woche)}${abo(x.ki).bonus > 1 ? " ohne Bonus" : ""}`, geld(x.real)]),
+     ["Insgesamt", null, null, geld(v.gesamt)]])];
+  if (v.gesamt > 0) real.push(el("p", "", `Davon entfallen ${geld(v.abstimmung)} (${zahl(100 * v.abstimmung / v.gesamt, 1)} %) auf Meldungen und Rückmeldungen ohne Ergänzung.`));
+  for (const k of KIS.filter(abo)) {
+    const zeile = el("label", "", `${status.kis[k].name}-Abo, Euro im Monat `), feld = el("input"), hinweis = el("span", "fehler");
+    feld.inputMode = "decimal"; feld.value = String(abo(k).monat).replace(".", ","); feld.size = 6;
+    feld.onchange = async () => { const r = await pywebview.api.abopreis(k, feld.value); if (r.fehler) hinweis.textContent = r.fehler; else zeigeVerbrauch(); };
+    const doppelt = el("label", "", " derzeit doppeltes Guthaben"), haken = el("input"), reihe = el("div", "abopreis");
+    haken.type = "checkbox"; haken.checked = abo(k).bonus > 1; doppelt.prepend(haken);
+    haken.onchange = async () => { await pywebview.api.abobonus(k, haken.checked); zeigeVerbrauch(); };
+    zeile.append(feld); reihe.append(zeile, doppelt, hinweis); real.push(reihe);
+  }
+  if (KIS.some(abo)) real.push(el("p", "meldung", "Beim Abo gilt: Preis eines Prozentpunkts mal verbrauchte Prozentpunkte. Dafür liest die App den Stand vor und nach jeder Frage. Bis genug Messungen da sind, steht unten „Schätzung“. Geschenktes Guthaben ist herausgerechnet, also so, als hättest du nur das bezahlte. Nimm den Haken weg, sobald der Bonus endet. Nutzt du das Abo auch anderswo, steckt das in der dritten Spalte mit drin."));
+  $("verbrauch").replaceChildren(...real, ...teile); if (!$("d-verbrauch").open) $("d-verbrauch").showModal();
+}
+$("b-verbrauch").onclick = zeigeVerbrauch;
 let gestartet = false;
 async function start() { if (gestartet) return; gestartet = true; await lade(); $("frage").focus(); takt(); if (!status.profil.name && !status.profil.fest_demo) zeigeProfil(); }
 window.addEventListener("pywebviewready", start);
