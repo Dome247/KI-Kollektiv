@@ -164,6 +164,25 @@ def test_usage_report():
     assert 0 < r["abstimmung"] < r["gesamt"] and r["gesamt"] - r["abstimmung"] == pytest.approx(.0048)
 
 
+def test_usage_separates_api_and_subscription_per_call():
+    store = Store(":memory:")
+    assert store.usage(CFG)["summen"] == []
+    store.measure("claude", "m", "haupt", "ok", Usage(), 1, 10, abo=True)
+    store.measure("claude", "m", "meldung", "ok", Usage(), 1, .4, abo=True)
+    report = store.usage(CFG)
+    assert report["gesamt"] == report["abstimmung"] == 0
+    store.measure("claude", "m", "haupt", "ok", Usage(), 1, .5)
+    store.measure("deepseek", "m", "meldung", "ok", Usage(), 1, .01)
+    store.measure("deepseek", "m", "ergaenzung", "nichts", Usage(), 1, .02)
+    report = store.usage(CFG)
+    assert report["gesamt"] == pytest.approx(.53)
+    assert report["abstimmung"] == pytest.approx(.03)
+    rows = {r["ki"]: r for r in report["summen"]}
+    assert rows["claude"]["listenwert"] == pytest.approx(10.4)
+    assert rows["claude"]["api"] == pytest.approx(.5)
+    assert rows["deepseek"]["api"] == pytest.approx(.03)
+
+
 def test_old_database_gets_new_column(tmp_path):
     import sqlite3
     d = sqlite3.connect(tmp_path / "a.db")

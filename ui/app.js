@@ -595,8 +595,13 @@ $("b-verbrauch").onclick = async () => {
   const bereiche = [...new Set(v.bereich.map(x => x.kategorie))].sort();
   if (bereiche.length) teile.push(el("h3", "", "Nach Aufgabe: geschriebene Tokens und Kosten"), tabelle(["Bereich", ...namen],
     bereiche.map(b => [b, ...KIS.map(k => { const x = v.bereich.find(y => y.ki === k && y.kategorie === b); return x ? `${zahl(x.ausgabe)}, ${dollar(x.kosten)}` : null; })])));
-  if (v.gesamt) teile.push(el("p", "", `Abstimmung untereinander: ${dollar(v.abstimmung)} von insgesamt ${dollar(v.gesamt)} (${zahl(100 * v.abstimmung / v.gesamt, 1)} %).`));
-  if (status.abo.length) teile.push(el("p", "", "Bei Zugang über ein Abo steht hier der Listenwert der API. Bezahlt wird er nicht extra."));
+  const listenwert = v.summen.reduce((summe, x) => summe + x.listenwert, 0);
+  teile.push(el("h3", "", "Alle bisherigen Aufrufe"),
+    tabelle(["Anbieter", "API-Kosten (geschätzt)", "Abo-Listenwert"],
+      [...v.summen.map(x => [status.kis[x.ki]?.name || x.ki, dollar(x.api), dollar(x.listenwert)]),
+       ["Insgesamt", dollar(v.gesamt), dollar(listenwert)]]));
+  if (v.gesamt > 0) teile.push(el("p", "", `Von den API-Kosten entfallen ${dollar(v.abstimmung)} (${zahl(100 * v.abstimmung / v.gesamt, 1)} %) auf Meldungen und Rückmeldungen ohne Ergänzung.`));
+  teile.push(el("p", "meldung", "Die Durchschnittswerte oben enthalten auch den Abo-Listenwert. Dieser fällt beim Abo nicht extra an. Ältere Aufrufe ohne Abo-Kennzeichnung zählen zur API."));
   $("verbrauch").replaceChildren(...teile); $("d-verbrauch").showModal();
 };
 let gestartet = false;

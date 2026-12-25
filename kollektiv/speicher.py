@@ -180,9 +180,13 @@ class Store:
                 f" SUM(CASE WHEN b.bewertung IS NOT NULL THEN m.kosten END) kosten_bewertet {ok} GROUP BY m.ki")]
             je_bereich = [dict(r) for r in self._db.execute(
                 f"SELECT {werte}, b.kategorie {ok} AND b.kategorie IS NOT NULL GROUP BY m.ki, b.kategorie")]
-            gesamt, abstimmung = self._db.execute(
-                "SELECT TOTAL(kosten), TOTAL(CASE WHEN art='meldung' OR ergebnis='nichts' THEN kosten END)"
-                " FROM messungen").fetchone()
+            summen = [dict(r) for r in self._db.execute(
+                "SELECT ki, TOTAL(CASE WHEN abo=0 THEN kosten END) api,"
+                " TOTAL(CASE WHEN abo=1 THEN kosten END) listenwert,"
+                " TOTAL(CASE WHEN abo=0 AND (art='meldung' OR ergebnis='nichts') THEN kosten END) abstimmung"
+                " FROM messungen GROUP BY ki ORDER BY ki")]
+        gesamt = sum(r["api"] for r in summen)
+        abstimmung = sum(r["abstimmung"] for r in summen)
         for r in je_ki:
             p = config[r["ki"]]["antwort"]
             schreiben = r["ausgabe"] * p["ausgabe"]
@@ -190,7 +194,8 @@ class Store:
             r["schreibanteil"] = round(100 * schreiben / (schreiben + lesen)) if schreiben + lesen else 0
             # Auch nicht hilfreiche Beiträge haben gekostet, deshalb alle bewerteten durch die hilfreichen.
             r["je_hilfreich"] = r["kosten_bewertet"] / r["hilfreich"] if r["hilfreich"] else None
-        return {"ki": {r["ki"]: r for r in je_ki}, "bereich": je_bereich, "gesamt": gesamt, "abstimmung": abstimmung}
+        return {"ki": {r["ki"]: r for r in je_ki}, "bereich": je_bereich, "gesamt": gesamt,
+                "abstimmung": abstimmung, "summen": summen}
 
     def usual_output(self, ki, rolle):
         """Durchschnittlich verbrauchte Ausgabe-Tokens (ab 3 Beiträgen), sonst None."""

@@ -45,6 +45,19 @@ def test_everyone_reads_the_others_then_one_result():
     fertig = next(e for e in ev if e["typ"] == "ende" and e["rolle"] == "gemeinsam")
     co.rate(fertig["id"], 1)
     assert co.rounds[0]["ergebnis"]["wert"] == 1
+    assert "Entwurf B" not in co.history()[1]["content"]  # Das hilfreiche Ergebnis genügt.
+
+
+def test_done_marker_is_removed_and_does_not_stop_the_others():
+    a, b = Fake(bid(95), "FERTIG: Hallo"), Fake(bid(80), "FERTIG: Hallo")
+    co, ev = setup(claude=a, chatgpt=b)
+    co.ask("Frage", "team")
+    enden = [e for e in ev if e["typ"] == "ende"]
+    assert [e["rolle"] for e in enden] == ["haupt", "ergaenzung"]
+    assert all(e["text"] == "Hallo" for e in enden)
+    a.text = b.text = "FERTIG: NICHTS"
+    co.ask("Frage", "team")
+    assert [e for e in ev if e["typ"] == "ende"][-1]["nichts"]
 
 
 def test_exchange_later_and_with_a_failure():
