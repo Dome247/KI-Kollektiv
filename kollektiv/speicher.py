@@ -30,13 +30,16 @@ class Store:
                     geschaetzt INTEGER, beitrag_id INTEGER, abo INTEGER DEFAULT 0)"""
             )
             self._db.execute("CREATE TABLE IF NOT EXISTS themen (beitrag_id INTEGER, thema TEXT)")
+            # Ein Ziel umfasst alle Fragen, bis der Mensch hat, was er wollte. status: offen, erreicht oder aufgegeben
+            self._db.execute("CREATE TABLE IF NOT EXISTS ziele (id INTEGER PRIMARY KEY, zeit REAL, frage TEXT, runden INTEGER,"
+                             " modus TEXT, status TEXT)")
         self._upgrade(path)
 
     def _upgrade(self, path):
         """Ergänzt Spalten in älteren Dateien. Vorher wird eine Sicherung angelegt."""
         with self._lock:
             da = {r["name"] for r in self._db.execute("PRAGMA table_info(messungen)")}
-            neu = [s for s in ("abo INTEGER DEFAULT 0", "kategorie TEXT") if s.split()[0] not in da]
+            neu = [s for s in ("abo INTEGER DEFAULT 0", "kategorie TEXT", "ziel INTEGER", "runde INTEGER") if s.split()[0] not in da]
             if not neu:
                 return
             if str(path) != ":memory:":
@@ -60,18 +63,68 @@ class Store:
             return cur.lastrowid
 
     def measure(self, ki, modell, art, ergebnis, u, sekunden, kosten, geschaetzt=False, beitrag_id=None,
-                abo=False, kategorie=None):
+                abo=False, kategorie=None, ziel=None):
         with self._lock, self._db:
             self._db.execute(
                 "INSERT INTO messungen (zeit, ki, modell, art, ergebnis, eingabe, cache, ausgabe, sekunden, kosten,"
-                " geschaetzt, beitrag_id, abo, kategorie) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " geschaetzt, beitrag_id, abo, kategorie, ziel, runde) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (time.time(), ki, modell, art, ergebnis, u.eingabe + u.cache + u.cache_neu, u.cache, u.ausgabe,
-                 sekunden, kosten, int(geschaetzt), beitrag_id, int(abo), kategorie))
+                 sekunden, kosten, int(geschaetzt), beitrag_id, int(abo), kategorie, *(ziel or (None, None))))
 
     def list_value(self, ki, seit, abo=True):
         """Listenwert in Dollar, den die App seit diesem Zeitpunkt über das Abo oder die API verbraucht hat."""
         with self._lock:
             return self._db.execute("SELECT TOTAL(kosten) FROM messungen WHERE ki=? AND abo=? AND zeit>=?", (ki, int(abo), seit)).fetchone()[0]
+
+    # ---------- Ziele ----------
+    def new_goal(self, frage):
+        with self._lock, self._db:
+            return self._db.execute("INSERT INTO ziele (zeit, frage, runden, modus, status) VALUES (?,?,0,NULL,'offen')",
+                                    (time.time(), " ".join(frage.split())[:120])).lastrowid
+
+    def goal_round(self, nr, modus):
+        """Zählt eine Frage zum Ziel. Wechselt die Arbeitsweise, gilt es als gemischt."""
+        with self._lock, self._db:
+            self._db.execute("UPDATE ziele SET runden=runden+1, modus=CASE WHEN modus IS NULL OR modus=? THEN ? ELSE 'gemischt' END"
+                             " WHERE id=?", (modus, modus, nr))
+
+    def end_goal(self, nr, status):
+        if status not in ("offen", "erreicht", "aufgegeben"):
+            raise ValueError("Unbekannter Stand.")
+        with self._lock, self._db:
+            self._db.execute("UPDATE ziele SET status=? WHERE id=?", (status, nr))
+
+    def goals(self, nr=None):
+        """Ziele mit Listenwerten: kosten = [(ki, abo, Dollar)]. Neueste zuerst."""
+        with self._lock:
+            out = [{**dict(r), "kosten": []} for r in self._db.execute(
+                "SELECT * FROM ziele WHERE runden>0 AND (? IS NULL OR id=?) ORDER BY zeit DESC", (nr, nr))]
+            je = {z["id"]: z["kosten"] for z in out}
+            for r in self._db.execute("SELECT ziel, ki, abo, SUM(kosten) k FROM messungen WHERE ziel IS NOT NULL"
+                                      " AND (? IS NULL OR ziel=?) GROUP BY ziel, ki, abo", (nr, nr)):
+                if r["ziel"] in je:
+                    je[r["ziel"]].append((r["ki"], r["abo"], r["k"]))
+        return out
+
+    def goal_attempts(self):
+        """Wie oft führte eine Antwort dieser KI ans Ziel? Jedes beendete Ziel zählt je KI einmal, egal wie lang es war.
+
+        bewertung ist der Anteil der Fragen, mit denen das Ziel erreicht wurde: bei der ersten Frage 1, bei der vierten 1/4."""
+        with self._lock:
+            themen = {}
+            for r in self._db.execute("SELECT beitrag_id, thema FROM themen"):
+                themen.setdefault(r["beitrag_id"], []).append(r["thema"])
+            rows = self._db.execute(
+                "SELECT m.ziel, m.runde, m.ki, m.modell, m.zeit, m.kategorie, m.beitrag_id, z.status, z.runden FROM messungen m"
+                " JOIN ziele z ON z.id=m.ziel WHERE z.status!='offen' AND m.art='haupt' AND m.ergebnis='ok' ORDER BY m.id").fetchall()
+        je = {}
+        for r in rows:
+            e = je.setdefault((r["ziel"], r["ki"]), {"ki": r["ki"], "runden": set(), "themen": set(), "ziel": False})
+            e.update(modell=r["modell"], zeit=r["zeit"], kategorie=r["kategorie"])
+            e["runden"].add(r["runde"])
+            e["themen"].update(themen.get(r["beitrag_id"], []))
+            e["ziel"] |= r["status"] == "erreicht" and r["runde"] == r["runden"]
+        return [{**e, "bewertung": e["ziel"] / len(e["runden"]), "themen": list(e["themen"])} for e in je.values()]
 
     def rate(self, beitrag_id, wert):
         if wert not in (0, 1, None):
@@ -209,6 +262,15 @@ class Store:
             r["je_hilfreich"] = r["kosten_bewertet"] * faktor(r["ki"]) / r["hilfreich"] if r["hilfreich"] else None
         return {"ki": {r["ki"]: r for r in je_ki}, "bereich": je_bereich, "gesamt": gesamt,
                 "abstimmung": abstimmung, "summen": summen}
+
+    def usual_base(self, ki, modell):
+        """Was der Zugang selbst jedes Mal mitschickt: (Tokens, Anteil aus dem Cache). Die kürzeste letzte Frage zeigt es."""
+        with self._lock:
+            r = self._db.execute(
+                "SELECT COUNT(*) n, MIN(eingabe) e, TOTAL(cache) c, TOTAL(eingabe) s FROM (SELECT eingabe, cache FROM messungen WHERE ki=?"
+                " AND modell=? AND art='haupt' AND ergebnis='ok' AND geschaetzt=0 AND kategorie!='Bilder' ORDER BY id DESC LIMIT 30)",
+                (ki, modell)).fetchone()
+        return (r["e"], r["c"] / r["s"]) if r["n"] >= 3 and r["s"] else (0, 0)
 
     def usual_output(self, ki, rolle):
         """Durchschnittlich verbrauchte Ausgabe-Tokens (ab 3 Beiträgen), sonst None."""

@@ -160,7 +160,7 @@ class Api:
         co, k = self._co, self._co.kosten
         abos = {ki: {"monat": k.monat(ki), "woche": k.woche(ki), "bonus": k.bonus(ki, co.providers[ki]), "prozent": k.d["stand"].get(ki, {}).get("prozent")
                      if k.d["stand"].get(ki, {}).get("bis", 0) > time.time() else None} for ki in co.abo}
-        return {**co.store.usage(self._config, lambda ki: k.faktor(ki, co.providers.get(ki)), k.faktor), "abos": abos,
+        return {**co.store.usage(self._config, lambda ki: k.faktor(ki, co.providers.get(ki)), k.faktor), "abos": abos, **co.goals(),
                 "gemessen": [ki for ki, p in co.providers.items() if k.gemessen(ki, p)],
                 "guthaben": {ki: g["stand"] for ki, g in k.d["guthaben"].items() if ki in co.providers}, "preise": {k: c["antwort"] for k, c in self._config.items()}}
 
@@ -352,6 +352,16 @@ class Api:
         self._co.rate(beitrag_id, wert)
         return {}
 
+    # ---------- Ziele ----------
+    def ziel_beenden(self, status, nr=None):
+        if self._busy.locked():
+            return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
+        try:
+            self._co.end_goal(status, nr)
+            return {"stand": self._co.goal_state()}
+        except ValueError as e:
+            return {"fehler": str(e)}
+
     # ---------- Bilder ----------
     def _bildpfad(self, name):
         if not isinstance(name, str) or not re.fullmatch(r"[0-9a-f]{32}\.(png|jpg)", name):
@@ -470,6 +480,7 @@ class Api:
         if self._busy.locked():
             return {"fehler": "Bitte warte, bis die laufende Runde fertig ist."}
         self._co.rounds.clear()
+        self._co.ziel = None  # bleibt offen und lässt sich unter „Verbrauch“ noch abschließen
         self._anhaenge.clear()
         if self._tmp:
             self._tmp.cleanup()

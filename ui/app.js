@@ -335,7 +335,7 @@ const REAKTION = {
       const c = runde.karten[k], rat = e.modus === "empfehlung", dran = !rat && (k === e.lead || e.weitere.includes(k));
       c.meldung.textContent = `${b.beitrag} (Aussicht ${Math.round(b.qualitaet)} %${rat ? `, etwa ${euro(b.kosten)}` : ""})`;
       c.rolle.textContent = dran ? "Wartet" : b.beitragen ? "Hält sich zurück" : "Hat nichts beizutragen";
-      c.meldung.title = `Selbst geschätzt: ${b.eignung} %\nMit Erfahrung aus Bewertungen: ${Math.round(b.qualitaet)} %\nAbzug für Aufwand, Bonus für Neugier: ergibt Nutzen ${Math.round(b.nutzen)}`;
+      c.meldung.title = `Selbst geschätzt: ${b.eignung} %\nMit Erfahrung aus Bewertungen: ${Math.round(b.qualitaet)} %\nAussicht, mit einer Frage ans Ziel zu kommen: ${Math.round(b.chance)} %\nBis zum Ziel: etwa ${fragen(Math.round(10 * b.fragen) / 10)}, ${zahl(100 * b.zielkosten, 2)} Cent`;
       if (rat && k === e.lead) { c.rolle.textContent = "Empfohlen"; c.karte.className = "beitrag lead"; }
       if (!dran) c.fuss.replaceChildren(nachfrageKnopf(k, rat ? "Jetzt fragen" : undefined));
     }
@@ -366,6 +366,7 @@ const REAKTION = {
     c.fuss.replaceChildren(messwerte(e));
     if (e.id) c.fuss.append(bewertung(e.id));
   },
+  ziel: e => zeigeZiel(e.stand),
   fertig: e => {
     if (e.grund) runde.plan.textContent = e.grund;
     for (const c of Object.values(runde.karten)) if (["Wartet", "Überlegt"].includes(c.rolle.textContent)) c.rolle.textContent = "Nicht gefragt";
@@ -402,7 +403,17 @@ $("eingabe").onsubmit = async ev => {
 };
 $("frage").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("eingabe").requestSubmit(); } };
 $("stopp").onclick = () => { $("stopp").disabled = true; pywebview.api.stoppen(); };
-function leeren() { $("verlauf").replaceChildren(Object.assign(el("p", "", "Neues Gespräch. Was möchtest du wissen?"), { id: "leer" })); }
+const fragen = n => `${zahl(n, n % 1 ? 1 : 0)} ${n === 1 ? "Frage" : "Fragen"}`;
+function zeigeZiel(z) {
+  if (!z) { $("zielstand").replaceChildren(); return; }
+  const text = el("span", "", `Dieses Ziel: ${fragen(z.runden)}, ${zahl(100 * z.kosten, 2)} Cent bisher${z.erwartet == null ? "" : ` (erwartet ${zahl(100 * z.erwartet, 2)} Cent)`}`);
+  text.title = `Begonnen mit: ${z.frage}`;
+  const knopf = (name, stand) => { const b = el("button", "", name); b.type = "button";
+    b.onclick = async () => { if (laeuft) return; const r = await pywebview.api.ziel_beenden(stand); if (!r.fehler) { zeigeZiel(r.stand); $("frage").focus(); } }; return b; };
+  $("zielstand").replaceChildren(text, knopf("Ziel erreicht", "erreicht"), knopf("Aufgegeben", "aufgegeben"));
+  if (z.teuer) $("zielstand").append(el("span", "teuer", "Das kostet schon mehr als doppelt so viel wie erwartet. Oft hilft es, genau zu sagen, was noch fehlt, oder die Arbeitsweise zu wechseln."));
+}
+function leeren() { zeigeZiel(null);  $("verlauf").replaceChildren(Object.assign(el("p", "", "Neues Gespräch. Was möchtest du wissen?"), { id: "leer" })); }
 $("b-neu").onclick = async () => { if (!laeuft && !(await pywebview.api.neu()).fehler) { leeren(); anhaenge = []; zeigeAnhaenge(); } };
 function darfSenden(funde) {
   $("funde").replaceChildren(...funde.map(f => el("li", "", f)));
@@ -616,7 +627,22 @@ async function zeigeVerbrauch() {
     zeile.append(feld); reihe.append(zeile, doppelt, hinweis); real.push(reihe);
   }
   if (KIS.some(abo)) real.push(el("p", "meldung", "Beim Abo gilt: Preis eines Prozentpunkts mal verbrauchte Prozentpunkte. Dafür liest die App den Stand vor und nach jeder Frage. Bis genug Messungen da sind, steht unten „Schätzung“. Geschenktes Guthaben ist herausgerechnet, also so, als hättest du nur das bezahlte. Nimm den Haken weg, sobald der Bonus endet. Nutzt du das Abo auch anderswo, steckt das in der dritten Spalte mit drin."));
-  $("verbrauch").replaceChildren(...real, ...teile); if (!$("d-verbrauch").open) $("d-verbrauch").showModal();
+  const WEISE = { sparsam: "Sparsam", team: "Team", gemeinsam: "Gemeinsam", alle: "Alle", gemischt: "Gemischt" }, STAND = { offen: "offen", erreicht: "erreicht", aufgegeben: "aufgegeben" };
+  const ziele = [el("h3", "", "Kosten bis zum Ziel")];
+  if (!v.ziele.length) ziele.push(el("p", "", "Noch keine Ziele. Ein Ziel beginnt mit deiner nächsten Frage und endet, wenn du „Ziel erreicht“ klickst."));
+  if (v.arbeitsweisen.length) ziele.push(tabelle(["Arbeitsweise", "Erreicht", "Fragen je Ziel", "Kosten je Ziel"],
+    v.arbeitsweisen.map(x => [WEISE[x.modus] || x.modus, `${x.erreicht} von ${x.beendet}`, x.fragen == null ? null : zahl(x.fragen, 1), x.je_ziel == null ? null : cent(x.je_ziel)])));
+  if (v.ziele.length) {
+    const t = tabelle(["Letzte Ziele", "Fragen", "Kosten", "Stand"], v.ziele.map(z => [z.frage, zahl(z.runden), cent(z.kosten), ""]));
+    v.ziele.forEach((z, i) => {
+      const s = el("select"), feld = t.rows[i + 1].cells[3]; s.setAttribute("aria-label", "Stand dieses Ziels");
+      for (const [w, n] of Object.entries(STAND)) { const o = el("option", "", n); o.value = w; s.append(o); }
+      s.value = z.status; s.onchange = async () => { const r = await pywebview.api.ziel_beenden(s.value, z.id); if (r.fehler) s.value = z.status; else { zeigeZiel(r.stand); zeigeVerbrauch(); } };
+      feld.replaceChildren(s);
+    });
+    ziele.push(t, el("p", "meldung", "Aus beendeten Zielen lernt die App, wie viele Fragen eine KI in einem Bereich braucht, und wählt danach aus, wer am günstigsten ans Ziel führt."));
+  }
+  $("verbrauch").replaceChildren(...ziele, ...real, ...teile); if (!$("d-verbrauch").open) $("d-verbrauch").showModal();
 }
 $("b-verbrauch").onclick = zeigeVerbrauch;
 let gestartet = false;

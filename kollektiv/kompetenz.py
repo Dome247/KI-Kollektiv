@@ -13,7 +13,8 @@ GEWICHT_SONST = 0.1       # sonst nur als schwacher Hinweis
 GEWICHT_ALTES_MODELL = .3 # Erfahrung mit einem Vorgängermodell gilt nur noch teilweise
 HALBWERTSZEIT_TAGE = 90   # nach so vielen Tagen zählt eine Bewertung nur noch halb
 NEUGIER = 6               # Bonus in Punkten für KIs, über die noch wenig bekannt ist
-TOLERANZ = 10             # so viele Punkte darf hoher Aufwand höchstens kosten
+MINDEST_ANTEIL = .75      # Wer unter drei Vierteln der besten Aussicht liegt, kommt nicht nur wegen des Preises dran
+MINDEST_CHANCE = 5        # Prozent, damit eine unpassende KI rechnerisch nicht unendlich teuer wird
 
 
 def _alter(zeit, jetzt):
@@ -52,9 +53,19 @@ def supplement_rate(versuche, jetzt=None):
 
 
 def add_scores(bids):
-    """Ergänzt Aufwand (0 = der Günstigste) und Nutzen (Qualität minus Aufwand plus Neugier)."""
-    minimum = min((b["kosten"] for b in bids.values()), default=0)
+    """Rechnet auf das Ziel um: Führt eine Frage mit 50 % Aussicht ans Ziel, braucht es im Mittel zwei davon.
+
+    kosten: eine Antwort dieser KI, runde: was bei jeder Frage ohnehin anfällt, chance: Aussicht je Frage in Prozent
+    nutzen: 100 für die KI mit den geringsten Kosten bis zum Ziel, für andere entsprechend weniger, plus Neugier
+    """
     for b in bids.values():
-        b["aufwand"] = 1 - minimum / b["kosten"] if b["kosten"] else 0
+        b["chance"] = max(MINDEST_CHANCE, b.get("chance", b["qualitaet"]))
+        b["fragen"] = 100 / b["chance"]
+        b["zielkosten"] = (b["kosten"] + b.get("runde", 0)) * b["fragen"]
+    minimum = min((b["zielkosten"] for b in bids.values()), default=0)
+    beste = max((b["chance"] for b in bids.values() if b.get("beitragen", True)), default=0)
+    for b in bids.values():
         b["neugier"] = NEUGIER / sqrt(1 + b.get("erfahrung", 0))
-        b["nutzen"] = b["qualitaet"] - TOLERANZ * b["aufwand"] + b["neugier"]
+        b["nutzen"] = (100 * minimum / b["zielkosten"] if b["zielkosten"] else 100) + b["neugier"]
+        if b["chance"] < MINDEST_ANTEIL * beste:
+            b["nutzen"] -= 100

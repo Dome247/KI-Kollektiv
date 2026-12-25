@@ -55,7 +55,7 @@ def scored(**kw):
 
 def test_effort_decides_between_similar_but_not_clearly_better():
     assert pick(scored(claude=(90, 5, 9), deepseek=(84, 1, 9)), "sparsam") == ("deepseek", [])
-    assert pick(scored(claude=(90, 5, 9), deepseek=(75, 1, 9)), "sparsam") == ("claude", [])
+    assert pick(scored(claude=(90, 5, 9), deepseek=(60, 1, 9)), "sparsam") == ("claude", [])
 
 
 def test_curiosity_gives_unknown_a_chance():
@@ -88,7 +88,7 @@ def test_useless_supplements_are_no_longer_requested():
     import time
     v = [{"zeit": time.time(), "ergebnis": "nichts"}] * 6
     assert supplement_rate([]) == 1 and supplement_rate(v) == pytest.approx(.4, abs=.01)
-    c, d = Fake(bid(95), "Haupt"), Fake(bid(80, themen=["Briefe"]), "NICHTS")
+    c, d = Fake(bid(95), "Haupt"), Fake(bid(60, themen=["Briefe"]), "NICHTS")
     co, ev = setup(claude=c, deepseek=d)
     for _ in range(12):
         co.ask("F", "team")

@@ -18,7 +18,7 @@ Die API wird getrennt nach Verbrauch bezahlt. ChatGPT Plus und Claude Pro enthal
 ## Ablauf
 1. **Meldung:** Ein kleines, billiges Modell jedes Anbieters schätzt ein, ob sein großes Modell etwas beiträgt.
 2. **Auswahl:** Die Selbsteinschätzung wird mit deinen Bewertungen verrechnet. Dasselbe Thema zählt dreifach, derselbe
-   Bereich einfach, alles andere kaum. Hohe Kosten ziehen bis zu 10 Punkte ab. Wenig
+   Bereich einfach, alles andere kaum. Den Zuschlag bekommt, wer mit den geringsten Gesamtkosten bis zum Ziel auskommt. Wenig
    erprobte KIs bekommen einen kleinen Neugier-Bonus.
 3. **Arbeit:** *Empfehlung*: zeigt nur, welche KI sich lohnt, samt Preis und Grundlage. Dafür arbeiten nur die kleinen
    Modelle. *Sparsam*: nur einer antwortet. *Team*: die anderen ergänzen nur Fehlendes. *Gemeinsam*: alle antworten, lesen
@@ -87,6 +87,7 @@ die anderen KIs. Wer das nicht möchte, nimmt das Häkchen vor dem Fragen heraus
 - `kollektiv/dateien.py`: baut Excel, Word und PDF aus dem Text einer KI
 - `kollektiv/anbieter.py`: Verbindung zu den Anbietern
 - `kollektiv/kosten.py`: Realkosten in Euro aus Listenwert und Wechselkurs, bei Abos aus Monatspreis und Wochenkontingent
+- Tabelle `ziele`: Fragen und Kosten bis zum erreichten Ziel. Danach wählt `kollektiv/kompetenz.py` die KI mit den geringsten erwarteten Gesamtkosten
 - `kollektiv/arbeitsordner.py`: freigegebener Ordner, Lesen, Änderungsvorschläge, Rückgängig
 - `kollektiv/wissen.py`: Wissensgraph des Arbeitsordners, Auswahl für Fragen, Zusammenführen
 - `kollektiv/person.py`: Wissensgraph über den Menschen, Auffrischen, Verblassen, Ablösen
